@@ -1,0 +1,42 @@
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { getCorsOrigins } from './config/env.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import authRoutes from './routes/auth.routes.js';
+import healthRoutes from './routes/health.routes.js';
+
+const app = express();
+
+// Security headers
+app.use(helmet());
+
+// CORS restricted to configured frontend origin(s)
+const allowedOrigins = getCorsOrigins();
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow non-browser requests (e.g., curl / health checks) without an Origin header
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    credentials: false,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  })
+);
+
+// Parse bounded JSON payloads
+app.use(express.json({ limit: '100kb' }));
+
+// API v1 routes
+app.use('/api/v1/health', healthRoutes);
+app.use('/api/v1/auth', authRoutes);
+
+// 404 & centralized error handler
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+export default app;

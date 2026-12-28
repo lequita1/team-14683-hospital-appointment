@@ -1,6 +1,6 @@
 # TEAM-14683 — Hospital Appointment (CM-PROJ-013)
 
-> **Status:** Initial repository scaffold & v1 REST API contract complete. Application packages, UI pages, API routes, Mongoose models, and auth logic are **not yet implemented**.
+> **Status:** Milestone 1 Foundation ready — runnable Express.js + MongoDB Auth/RBAC backend starter and runnable Next.js App Router frontend starter are in place. Core 01–06 domain models and pages are **not yet implemented** (owned by Members 2–5).
 
 ## Objective
 
@@ -106,11 +106,18 @@ All feature work happens on dedicated branches created from `dev`. **All Pull Re
 | --- | --- | --- |
 | `main` | Protected | Production-ready / demo branch |
 | `dev` | Integration | Shared integration branch — all PRs target `dev` first |
-| `feat/auth-rbac` | Member 1 (Team Lead — Luigi Quita) | Architecture, Auth/RBAC, Security, Deployment |
-| `feat/backend-booking` | Member 2 | Backend Scheduling, Slots, Booking, Reschedule/Cancel, Seed Data (Core 02–03) |
-| `feat/backend-clinic-ops` | Member 3 | Backend Directory, Queue/Check-in, Reminders, Role-Restricted Notes, API Docs (Core 01, 04–06) |
-| `feat/frontend-patient` | Member 4 | Frontend Auth, Directory, Booking, Reschedule/Cancel UI + WCAG 2.2 (Core 01–03) |
-| `feat/frontend-staff-qa` | Member 5 | Frontend Receptionist & Clinician Dashboards, Acceptance Tests, Screenshots & Walkthrough (Core 04–06) |
+| `feat/auth-rbac` | Member 1: Luigi Quita (`lequita1`) | Team Lead — Architecture, Auth/RBAC, Security, Deployment (Issue #1) |
+| `feat/backend-booking` | Member 2: Biraj Adhikari (`LibraAkaja`) | Backend Scheduling, Slots, Booking, Reschedule/Cancel, Seed Data — Core 02–03 (Issues #3, #4) |
+| `feat/backend-clinic-ops` | Member 3: Munteanu Augustin (`eclipse-bug`) | Backend Directory, Queue/Check-in, Reminders, Role-Restricted Notes, API Docs — Core 01, 04–06 (Issues #2, #5, #6, #7) |
+| `feat/frontend-patient` | Member 4: Arupam Saha (`Arup-spec`) | Frontend Auth, Directory, Booking, Reschedule/Cancel UI + WCAG 2.2 — Core 01–03 (Issue #8) |
+| `feat/frontend-staff-qa` | Member 5: TBD (Slot 5 pending confirmation) | Frontend Receptionist & Clinician Dashboards, Acceptance Tests, Screenshots & Walkthrough — Core 04–06 (Issue #9) |
+
+### GitHub Collaborators & PR Workflow
+
+1. **Accept collaborator invite** sent to your GitHub handle above before pushing branches.
+2. **Branch from `dev`** (`git checkout dev && git pull origin dev && git checkout -b <your-branch>`) — never commit directly to `main` or `dev`.
+3. **Reference your Issue number** in the PR description (for example, `Closes #1` or `Refs #3, #4`).
+4. **Open your PR into `dev`** (not `main`), verify contract compliance against [`docs/api-contract.md`](./docs/api-contract.md), and request review from at least one teammate before merging.
 
 ### Standard Contribution Flow
 
@@ -121,18 +128,17 @@ All feature work happens on dedicated branches created from `dev`. **All Pull Re
 
 ---
 
-## Planned Local Setup Instructions
-
-> **Note:** Package manifests (`package.json`) and dependencies are **not installed yet** in this scaffold-only kickoff. Steps marked *(planned)* apply once each workspace adds its packages.
+## Local Setup Instructions
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/lequita1/team-14683-hospital-appointment.git
    cd team-14683-hospital-appointment
    ```
 2. **Switch to the integration branch**
    ```bash
    git checkout dev
+   git pull origin dev
    ```
 3. **Copy environment templates** (replace placeholders with local sandbox values; never commit real secrets)
    ```bash
@@ -143,22 +149,18 @@ All feature work happens on dedicated branches created from `dev`. **All Pull Re
    cp frontend/.env.example frontend/.env.local
    ```
    *(PowerShell equivalent: `Copy-Item backend/.env.example backend/.env` and `Copy-Item frontend/.env.example frontend/.env.local`.)*
-4. **Install dependencies** *(planned — once `package.json` files are added)*
+4. **Install dependencies and run the backend API** (default `http://localhost:5000/api/v1`)
    ```bash
-   # Backend
-   cd backend && npm install
-
-   # Frontend (in a separate terminal)
-   cd frontend && npm install
+   cd backend && npm install && npm run dev
    ```
-5. **Run local dev servers** *(planned)*
+5. **Install dependencies and run the frontend app** (in a separate terminal, default `http://localhost:3000`)
    ```bash
-   # Backend API (default http://localhost:5000/api/v1)
-   cd backend && npm run dev
-
-   # Frontend App (default http://localhost:3000)
-   cd frontend && npm run dev
+   cd frontend && npm install && npm run dev
    ```
+
+### Authentication Transport Note (`Authorization: Bearer <token>`)
+
+The Auth/RBAC foundation uses `Authorization: Bearer <token>` JWT headers instead of cross-site cookies because the frontend (Next.js) and backend (Express API) may be deployed on separate origins/domains. Bearer headers avoid third-party cookie blocking and cross-origin `SameSite=None` pitfalls while keeping CORS explicitly restricted to `CORS_ORIGIN` and `credentials: false`. Public `/api/v1/auth/register` always assigns `role: "patient"` server-side to prevent privilege escalation.
 
 ---
 
