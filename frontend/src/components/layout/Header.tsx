@@ -10,9 +10,19 @@ import { useAuth } from '@/hooks/useAuth';
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, isAuthenticated, isDemoSession, logout, isLoading } = useAuth();
+  const {
+    user,
+    token,
+    isAuthenticated,
+    isDemoSession,
+    authError,
+    retrySessionCheck,
+    logout,
+    isLoading,
+  } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const hasPreservedOfflineSession = Boolean(authError && token && !user);
 
   const navLinks = isAuthenticated
     ? [
@@ -107,6 +117,25 @@ export function Header() {
                     size="sm"
                     isLoading={signingOut}
                     loadingText="Signing out..."
+                    onClick={() => void handleLogout()}
+                  >
+                    Sign Out
+                  </Button>
+                </div>
+              ) : hasPreservedOfflineSession ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="warning">Session Offline</Badge>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void retrySessionCheck()}
+                  >
+                    Retry
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    isLoading={signingOut}
                     onClick={() => void handleLogout()}
                   >
                     Sign Out

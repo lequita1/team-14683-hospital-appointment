@@ -1,4 +1,4 @@
-import { ApiClientError, apiRequest } from '@/lib/api';
+import { ApiClientError, apiRequest, shouldFallbackToMock } from '@/lib/api';
 import {
   getMockClinicianById,
   getMockClinicians,
@@ -19,15 +19,6 @@ export interface ServiceResult<T> {
   source: 'api' | 'mock';
 }
 
-function shouldFallbackToMock(err: unknown): boolean {
-  if (!(err instanceof ApiClientError)) return false;
-  return (
-    err.status === 404 ||
-    err.code === 'NETWORK_ERROR' ||
-    err.code === 'REQUEST_TIMEOUT'
-  );
-}
-
 function buildQueryString(params: Record<string, string | number | undefined>): string {
   const sp = new URLSearchParams();
   for (const [key, val] of Object.entries(params)) {
@@ -44,8 +35,10 @@ export async function listClinicians(
   options: { useMockOnly?: boolean; signal?: AbortSignal } = {}
 ): Promise<ServiceResult<Clinician[]>> {
   if (options.useMockOnly) {
+    const mocked = getMockClinicians(params);
     return {
-      data: getMockClinicians(params),
+      data: mocked.data,
+      meta: mocked.meta,
       source: 'mock',
     };
   }
@@ -70,8 +63,10 @@ export async function listClinicians(
     };
   } catch (err) {
     if (shouldFallbackToMock(err)) {
+      const mocked = getMockClinicians(params);
       return {
-        data: getMockClinicians(params),
+        data: mocked.data,
+        meta: mocked.meta,
         source: 'mock',
       };
     }

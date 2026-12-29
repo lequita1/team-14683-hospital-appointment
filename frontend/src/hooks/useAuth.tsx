@@ -9,7 +9,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ApiClientError } from '@/lib/api';
+import {
+  resolveSessionHydrationError,
+  type AuthSessionError,
+} from '@/lib/authSession';
 import {
   fetchCurrentUser,
   loginUser,
@@ -36,9 +39,11 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   isDemoSession: boolean;
+  authError: AuthSessionError | null;
   login: (credentials: LoginRequest) => Promise<AuthUser>;
   register: (payload: RegisterRequest) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  retrySessionCheck: () => Promise<void>;
   enterDemoSession: () => AuthUser;
   clearSession: () => void;
 }
@@ -72,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isDemoSession, setIsDemoSession] = useState(false);
+  const [authError, setAuthError] = useState<AuthSessionError | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const clearSession = useCallback(() => {
@@ -86,56 +92,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     setIsDemoSession(false);
+    setAuthError(null);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-
-    async function hydrate() {
+  const hydrateSession = useCallback(
+    async (isActive?: () => boolean) => {
+      const stillActive = () => (isActive ? isActive() : true);
       const savedToken = readStoredToken();
+
       if (!savedToken) {
         if (typeof window !== 'undefined') {
           try {
             if (window.sessionStorage.getItem(DEMO_FLAG_KEY) === '1') {
-              if (active) {
+              if (stillActive()) {
                 setUser(DEMO_PATIENT_USER);
                 setIsDemoSession(true);
+                setAuthError(null);
               }
             }
           } catch {
             // Ignore storage access errors.
           }
         }
-        if (active) setIsLoading(false);
+        if (stillActive()) setIsLoading(false);
         return;
+      }
+
+      if (stillActive()) {
+        setIsLoading(true);
+        setAuthError(null);
       }
 
       try {
         const { user: verifiedUser } = await fetchCurrentUser(savedToken);
-        if (!active) return;
+        if (!stillActive()) return;
         setToken(savedToken);
         setUser(verifiedUser);
         setIsDemoSession(false);
+        setAuthError(null);
       } catch (err) {
-        if (!active) return;
-        if (
-          err instanceof ApiClientError &&
-          (err.status === 401 || err.status === 403)
-        ) {
+        if (!stillActive()) return;
+        const outcome = resolveSessionHydrationError(err);
+        if (outcome.shouldClearSession) {
           clearSession();
         } else {
-          clearSession();
+          // Preserve token on temporary network errors or request timeouts
+          setToken(savedToken);
+          setUser(null);
+          setIsDemoSession(false);
+          setAuthError(outcome.authError);
         }
       } finally {
-        if (active) setIsLoading(false);
+        if (stillActive()) setIsLoading(false);
       }
-    }
+    },
+    [clearSession]
+  );
 
-    void hydrate();
+  useEffect(() => {
+    let active = true;
+    void hydrateSession(() => active);
     return () => {
       active = false;
     };
-  }, [clearSession]);
+  }, [hydrateSession]);
+
+  const retrySessionCheck = useCallback(async () => {
+    await hydrateSession();
+  }, [hydrateSession]);
 
   const login = useCallback(async (credentials: LoginRequest): Promise<AuthUser> => {
     const result = await loginUser(credentials);
@@ -143,6 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(result.token);
     setUser(result.user);
     setIsDemoSession(false);
+    setAuthError(null);
     return result.user;
   }, []);
 
@@ -152,6 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(result.token);
     setUser(result.user);
     setIsDemoSession(false);
+    setAuthError(null);
     return result.user;
   }, []);
 
@@ -167,6 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(DEMO_PATIENT_USER);
     setIsDemoSession(true);
+    setAuthError(null);
     return DEMO_PATIENT_USER;
   }, []);
 
@@ -189,13 +216,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user),
       isDemoSession,
+      authError,
       login,
       register,
       logout,
+      retrySessionCheck,
       enterDemoSession,
       clearSession,
     }),
-    [user, token, isLoading, isDemoSession, login, register, logout, enterDemoSession, clearSession]
+    [
+      user,
+      token,
+      isLoading,
+      isDemoSession,
+      authError,
+      login,
+      register,
+      logout,
+      retrySessionCheck,
+      enterDemoSession,
+      clearSession,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

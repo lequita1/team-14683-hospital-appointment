@@ -8,16 +8,12 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/hooks/useAuth';
-import { ApiClientError } from '@/lib/api';
-import { validateLoginForm, type FieldErrors } from '@/lib/validation';
-
-function getSafeRedirectPath(rawNext: string | null): string {
-  if (!rawNext) return '/dashboard';
-  if (rawNext.startsWith('/') && !rawNext.startsWith('//')) {
-    return rawNext;
-  }
-  return '/dashboard';
-}
+import { ApiClientError, isMockFallbackEnabled } from '@/lib/api';
+import {
+  getSafeRedirectPath,
+  validateLoginForm,
+  type FieldErrors,
+} from '@/lib/validation';
 
 function LoginFormContent() {
   const router = useRouter();
@@ -82,6 +78,7 @@ function LoginFormContent() {
 
   const isNetworkFailure =
     formError?.code === 'NETWORK_ERROR' || formError?.code === 'REQUEST_TIMEOUT';
+  const showDemoOption = isNetworkFailure && isMockFallbackEnabled();
 
   return (
     <div className="mx-auto max-w-md py-4">
@@ -103,7 +100,7 @@ function LoginFormContent() {
             title="Sign-in unsuccessful"
             className="mb-5"
             action={
-              isNetworkFailure ? (
+              showDemoOption ? (
                 <Button variant="outline" size="sm" onClick={handleDemoAccess}>
                   Use Demo Patient
                 </Button>
@@ -111,7 +108,7 @@ function LoginFormContent() {
             }
           >
             <p>{formError.message}</p>
-            {isNetworkFailure && (
+            {showDemoOption && (
               <p className="mt-1 text-xs">
                 Backend API is offline. You can preview the patient portal with
                 fictional test data using Demo Patient mode.

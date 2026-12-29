@@ -1,4 +1,4 @@
-import { ApiClientError, apiRequest } from '@/lib/api';
+import { apiRequest, shouldFallbackToMock } from '@/lib/api';
 import {
   getMockAppointments,
   mockBookAppointment,
@@ -13,15 +13,6 @@ import type {
   CancelAppointmentRequest,
   RescheduleAppointmentRequest,
 } from '@/types/api';
-
-function shouldFallbackToMock(err: unknown): boolean {
-  if (!(err instanceof ApiClientError)) return false;
-  return (
-    err.status === 404 ||
-    err.code === 'NETWORK_ERROR' ||
-    err.code === 'REQUEST_TIMEOUT'
-  );
-}
 
 function buildQueryString(params: Record<string, string | number | undefined>): string {
   const sp = new URLSearchParams();
@@ -39,9 +30,13 @@ export async function listMyAppointments(
   params: AppointmentQueryParams = {},
   options: { useMockOnly?: boolean; patientId?: string; signal?: AbortSignal } = {}
 ): Promise<ServiceResult<Appointment[]>> {
-  if (options.useMockOnly || !token) {
+  const mockParams = { ...params, patientId: options.patientId };
+
+  if (options.useMockOnly) {
+    const mocked = getMockAppointments(mockParams);
     return {
-      data: getMockAppointments(options.patientId),
+      data: mocked.data,
+      meta: mocked.meta,
       source: 'mock',
     };
   }
@@ -68,8 +63,10 @@ export async function listMyAppointments(
     };
   } catch (err) {
     if (shouldFallbackToMock(err)) {
+      const mocked = getMockAppointments(mockParams);
       return {
-        data: getMockAppointments(options.patientId),
+        data: mocked.data,
+        meta: mocked.meta,
         source: 'mock',
       };
     }
@@ -82,7 +79,7 @@ export async function bookAppointment(
   payload: BookAppointmentRequest,
   options: { useMockOnly?: boolean; userId?: string; patientId?: string } = {}
 ): Promise<ServiceResult<Appointment>> {
-  if (options.useMockOnly || !token) {
+  if (options.useMockOnly) {
     const created = mockBookAppointment(
       payload,
       options.userId ?? 'demo-user',
@@ -123,7 +120,7 @@ export async function rescheduleAppointment(
   payload: RescheduleAppointmentRequest,
   options: { useMockOnly?: boolean; userId?: string } = {}
 ): Promise<ServiceResult<Appointment>> {
-  if (options.useMockOnly || !token) {
+  if (options.useMockOnly) {
     const updated = mockRescheduleAppointment(
       appointmentId,
       payload,
@@ -164,7 +161,7 @@ export async function cancelAppointment(
   payload: CancelAppointmentRequest,
   options: { useMockOnly?: boolean; userId?: string } = {}
 ): Promise<ServiceResult<Appointment>> {
-  if (options.useMockOnly || !token) {
+  if (options.useMockOnly) {
     const updated = mockCancelAppointment(
       appointmentId,
       payload,

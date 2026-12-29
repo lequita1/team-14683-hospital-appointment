@@ -73,3 +73,55 @@ export function validateReasonText(value: string, maxLength = 300): string | und
   }
   return undefined;
 }
+
+const DISALLOWED_AUTH_REDIRECTS = ['/login', '/register'];
+
+/**
+ * Validates post-login redirect paths to prevent open-redirect vulnerabilities.
+ * Rejects external URLs, protocol-relative URLs, backslashes, and control characters.
+ */
+export function getSafeRedirectPath(
+  rawNext: string | null | undefined,
+  defaultPath = '/dashboard'
+): string {
+  if (!rawNext) return defaultPath;
+
+  const trimmed = rawNext.trim();
+  if (!trimmed) return defaultPath;
+
+  if (/[\u0000-\u001F\u007F\\]/.test(trimmed)) {
+    return defaultPath;
+  }
+
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
+    return defaultPath;
+  }
+
+  if (/^\/%(?:2f|5c)/i.test(trimmed)) {
+    return defaultPath;
+  }
+
+  try {
+    const parsed = new URL(trimmed, 'http://localhost');
+    if (
+      parsed.origin !== 'http://localhost' ||
+      !parsed.pathname.startsWith('/') ||
+      parsed.pathname.startsWith('//')
+    ) {
+      return defaultPath;
+    }
+
+    if (
+      DISALLOWED_AUTH_REDIRECTS.some(
+        (route) =>
+          parsed.pathname === route || parsed.pathname.startsWith(`${route}/`)
+      )
+    ) {
+      return defaultPath;
+    }
+
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return defaultPath;
+  }
+}

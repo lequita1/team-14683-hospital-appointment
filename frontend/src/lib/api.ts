@@ -8,6 +8,20 @@ export function getApiBaseUrl(): string {
   return base.replace(/\/+$/, '');
 }
 
+export function isMockFallbackEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_ENABLE_MOCK_FALLBACK?.trim().toLowerCase() === 'true';
+}
+
+export function shouldFallbackToMock(err: unknown): boolean {
+  if (!isMockFallbackEnabled()) return false;
+  if (!(err instanceof ApiClientError)) return false;
+  return (
+    err.status === 404 ||
+    err.code === 'NETWORK_ERROR' ||
+    err.code === 'REQUEST_TIMEOUT'
+  );
+}
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;

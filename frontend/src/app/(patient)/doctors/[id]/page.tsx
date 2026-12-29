@@ -165,6 +165,7 @@ export default function DoctorDetailsPage() {
           slots={slots}
           selectedSlotId={selectedSlot?.id ?? ''}
           onSelectSlot={(slot) => setSelectedSlot(slot)}
+          onClearSelection={() => setSelectedSlot(null)}
         />
 
         {selectedSlot && (

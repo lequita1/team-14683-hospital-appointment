@@ -15,6 +15,7 @@ export interface SlotPickerProps {
   slots: Slot[];
   selectedSlotId: string;
   onSelectSlot: (slot: Slot) => void;
+  onClearSelection?: () => void;
   loading?: boolean;
   excludeSlotId?: string;
 }
@@ -23,6 +24,7 @@ export function SlotPicker({
   slots,
   selectedSlotId,
   onSelectSlot,
+  onClearSelection,
   loading = false,
   excludeSlotId,
 }: SlotPickerProps) {
@@ -108,7 +110,20 @@ export function SlotPicker({
                 key={dateKey}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={() => setSelectedDateKey(dateKey)}
+                onClick={() => {
+                  setSelectedDateKey(dateKey);
+                  if (selectedSlotId) {
+                    const currentSlot = availableSlots.find(
+                      (s) => s.id === selectedSlotId
+                    );
+                    if (
+                      !currentSlot ||
+                      toLocalDateKey(currentSlot.startAt) !== dateKey
+                    ) {
+                      onClearSelection?.();
+                    }
+                  }
+                }}
                 className={`rounded-xl border px-3.5 py-2 text-left text-sm transition-colors ${
                   isSelected
                     ? 'border-[#0f4c81] bg-[#0f4c81] font-semibold text-white'

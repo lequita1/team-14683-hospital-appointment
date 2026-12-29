@@ -1,9 +1,12 @@
 import { ApiClientError } from '@/lib/api';
 import type {
+  ApiMeta,
   Appointment,
+  AppointmentQueryParams,
   BookAppointmentRequest,
   CancelAppointmentRequest,
   Clinician,
+  ClinicianQueryParams,
   RescheduleAppointmentRequest,
   Slot,
 } from '@/types/api';
@@ -203,16 +206,42 @@ export function getMockSpecialties(): string[] {
   return Array.from(new Set(MOCK_CLINICIANS.map((c) => c.specialty))).sort();
 }
 
-export function getMockClinicians(params?: {
-  search?: string;
-  specialty?: string;
-  department?: string;
-}): Clinician[] {
+export function paginateItems<T>(
+  items: T[],
+  rawPage?: number,
+  rawLimit?: number
+): { data: T[]; meta: ApiMeta } {
+  const limit =
+    typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit >= 1
+      ? Math.min(100, Math.floor(rawLimit))
+      : 20;
+  const page =
+    typeof rawPage === 'number' && Number.isFinite(rawPage) && rawPage >= 1
+      ? Math.floor(rawPage)
+      : 1;
+  const total = items.length;
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+  const start = (page - 1) * limit;
+
+  return {
+    data: items.slice(start, start + limit),
+    meta: {
+      page,
+      limit,
+      total,
+      totalPages,
+    },
+  };
+}
+
+export function getMockClinicians(
+  params?: ClinicianQueryParams
+): { data: Clinician[]; meta: ApiMeta } {
   const search = params?.search?.trim().toLowerCase() ?? '';
   const specialty = params?.specialty?.trim().toLowerCase() ?? '';
   const department = params?.department?.trim().toLowerCase() ?? '';
 
-  return MOCK_CLINICIANS.filter((clinician) => {
+  const filtered = MOCK_CLINICIANS.filter((clinician) => {
     if (!clinician.isActive) return false;
     if (specialty && clinician.specialty.toLowerCase() !== specialty) return false;
     if (department && clinician.department.toLowerCase() !== department) return false;
@@ -222,6 +251,8 @@ export function getMockClinicians(params?: {
     }
     return true;
   });
+
+  return paginateItems(filtered, params?.page, params?.limit);
 }
 
 export function getMockClinicianById(id: string): Clinician | undefined {
@@ -248,10 +279,29 @@ export function getMockSlotsForClinician(
     .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
 }
 
-export function getMockAppointments(patientId?: string): Appointment[] {
-  return mockAppointments
-    .filter((appt) => !patientId || appt.patientId === patientId)
+export function getMockAppointments(
+  paramsOrPatientId?: string | (AppointmentQueryParams & { patientId?: string })
+): { data: Appointment[]; meta: ApiMeta } {
+  const params: AppointmentQueryParams & { patientId?: string } =
+    typeof paramsOrPatientId === 'string'
+      ? { patientId: paramsOrPatientId }
+      : paramsOrPatientId ?? {};
+
+  const fromMs = params.from ? new Date(params.from).getTime() : null;
+  const toMs = params.to ? new Date(params.to).getTime() : null;
+
+  const filtered = mockAppointments
+    .filter((appt) => {
+      if (params.patientId && appt.patientId !== params.patientId) return false;
+      if (params.status && appt.status !== params.status) return false;
+      const startMs = new Date(appt.startAt).getTime();
+      if (fromMs !== null && !Number.isNaN(fromMs) && startMs < fromMs) return false;
+      if (toMs !== null && !Number.isNaN(toMs) && startMs > toMs) return false;
+      return true;
+    })
     .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime());
+
+  return paginateItems(filtered, params.page, params.limit);
 }
 
 export function mockBookAppointment(
