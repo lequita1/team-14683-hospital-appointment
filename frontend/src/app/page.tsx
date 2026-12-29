@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ApiStatusCard } from '@/components/ui/ApiStatusCard';
 
 const ROLE_PORTALS = [
@@ -8,7 +9,9 @@ const ROLE_PORTALS = [
     owner: 'Member 4 (Core 01–03)',
     summary:
       'Browse clinicians, view open time slots, book visits, and reschedule or cancel appointments.',
-    status: 'Planned',
+    status: 'Active',
+    ctaHref: '/doctors',
+    ctaLabel: 'Browse Doctors',
   },
   {
     id: 'receptionist',
@@ -45,7 +48,7 @@ export default function HomePage() {
         className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
       >
         <p className="text-xs font-semibold uppercase tracking-wide text-[#0f4c81]">
-          Milestone 1 &middot; Foundation Starter
+          TEAM-14683 &middot; Patient Scheduling
         </p>
         <h1
           id="hero-heading"
@@ -54,10 +57,31 @@ export default function HomePage() {
           Hospital Appointment Coordination
         </h1>
         <p className="mt-3 max-w-2xl text-base text-slate-700">
-          Coordinate appointment availability — no medical diagnosis. This
-          starter connects the Next.js App Router frontend to the Express.js and
-          MongoDB REST API foundation.
+          Coordinate appointment availability — no medical diagnosis. Search
+          clinicians by specialty, inspect real-time slot openings, and manage
+          your upcoming visits in one accessible portal.
         </p>
+
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            href="/doctors"
+            className="inline-flex items-center rounded-lg bg-[#0f4c81] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0b3a63]"
+          >
+            Find a Doctor
+          </Link>
+          <Link
+            href="/book"
+            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Book Appointment
+          </Link>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Patient Dashboard
+          </Link>
+        </div>
 
         <ol
           aria-label="Primary appointment journey"
@@ -87,8 +111,7 @@ export default function HomePage() {
             Role Portals
           </h2>
           <p className="mt-1 text-sm text-slate-600">
-            Dedicated route groups are reserved for parallel feature work. Core
-            portals will be enabled as team PRs merge into{' '}
+            Dedicated route groups support parallel team development across{' '}
             <code className="rounded bg-slate-200 px-1 py-0.5 text-xs text-slate-800">
               dev
             </code>
@@ -111,7 +134,13 @@ export default function HomePage() {
                   >
                     {portal.title}
                   </h3>
-                  <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      portal.status === 'Active'
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                        : 'border-slate-300 bg-slate-100 text-slate-700'
+                    }`}
+                  >
                     {portal.status}
                   </span>
                 </div>
@@ -129,6 +158,16 @@ export default function HomePage() {
                     {portal.routeGroup}
                   </code>
                 </p>
+                {portal.ctaHref && portal.ctaLabel && (
+                  <div className="mt-3">
+                    <Link
+                      href={portal.ctaHref}
+                      className="inline-flex items-center text-sm font-semibold text-[#0f4c81] hover:underline"
+                    >
+                      {portal.ctaLabel} &rarr;
+                    </Link>
+                  </div>
+                )}
               </div>
             </article>
           ))}
