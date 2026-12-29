@@ -11,10 +11,12 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingState } from '@/components/ui/LoadingState';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiClientError } from '@/lib/api';
-import { isFutureIso } from '@/lib/date';
+import { partitionAppointments } from '@/lib/appointments';
 import { listMyAppointments } from '@/services/appointment.service';
 import { listClinicians } from '@/services/clinician.service';
 import type { Appointment, Clinician } from '@/types/api';
+
+const RECENT_HISTORY_LIMIT = 4;
 
 function PatientDashboardContent() {
   const { user, token, isDemoSession } = useAuth();
@@ -32,7 +34,7 @@ function PatientDashboardContent() {
         const [apptRes, clinicianRes] = await Promise.all([
           listMyAppointments(
             token,
-            { limit: 20 },
+            { limit: 100 },
             {
               useMockOnly: isDemoSession,
               patientId: user?.patientId,
@@ -78,30 +80,12 @@ function PatientDashboardContent() {
     return () => controller.abort();
   }, [loadDashboardData]);
 
-  const upcomingAppointments = useMemo(
-    () =>
-      appointments
-        .filter(
-          (appt) =>
-            (appt.status === 'booked' || appt.status === 'checked_in') &&
-            isFutureIso(appt.startAt)
-        )
-        .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime()),
-    [appointments]
-  );
+  const { upcoming: upcomingAppointments, history: allHistoryAppointments } =
+    useMemo(() => partitionAppointments(appointments), [appointments]);
 
-  const historyAppointments = useMemo(
-    () =>
-      appointments
-        .filter(
-          (appt) =>
-            appt.status === 'completed' ||
-            appt.status === 'cancelled' ||
-            appt.status === 'no_show' ||
-            !isFutureIso(appt.startAt)
-        )
-        .slice(0, 4),
-    [appointments]
+  const recentHistoryAppointments = useMemo(
+    () => allHistoryAppointments.slice(0, RECENT_HISTORY_LIMIT),
+    [allHistoryAppointments]
   );
 
   return (
@@ -182,7 +166,7 @@ function PatientDashboardContent() {
               <CardHeader className="mb-0">
                 <CardDescription>Past &amp; Closed Visits</CardDescription>
                 <CardTitle className="text-3xl font-bold text-slate-900">
-                  {historyAppointments.length}
+                  {allHistoryAppointments.length}
                 </CardTitle>
               </CardHeader>
             </Card>
@@ -252,14 +236,14 @@ function PatientDashboardContent() {
               Recent Appointment History
             </h2>
 
-            {historyAppointments.length === 0 ? (
+            {allHistoryAppointments.length === 0 ? (
               <EmptyState
                 title="No appointment history yet"
-                description="Completed or cancelled appointments will appear here."
+                description="Completed, cancelled, or rescheduled appointments will appear here."
               />
             ) : (
               <div className="space-y-3">
-                {historyAppointments.map((appt) => (
+                {recentHistoryAppointments.map((appt) => (
                   <AppointmentCard
                     key={appt.id}
                     appointment={appt}

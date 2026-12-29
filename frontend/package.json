@@ -2,6 +2,10 @@
   "name": "hospital-appointment-frontend",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
   "description": "TEAM-14683 Hospital Appointment Next.js App Router starter",
   "scripts": {
     "dev": "next dev",

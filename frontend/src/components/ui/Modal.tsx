@@ -48,10 +48,15 @@ export function Modal({
         }
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        if (event.shiftKey) {
+          if (
+            document.activeElement === first ||
+            document.activeElement === dialogRef.current
+          ) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last) {
           event.preventDefault();
           first.focus();
         }
@@ -87,7 +92,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl focus:outline-none"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl focus-visible:outline-3 focus-visible:outline-blue-700 focus-visible:outline-offset-2"
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
@@ -106,6 +111,7 @@ export function Modal({
             onClick={onClose}
             disabled={disableClose}
             aria-label="Close dialog"
+            className="text-slate-700 hover:border-slate-300 hover:text-slate-900"
           >
             ✕
           </Button>

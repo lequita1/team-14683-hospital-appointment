@@ -2,7 +2,15 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute';
 import { SlotPicker } from '@/components/patient/SlotPicker';
 import { Alert } from '@/components/ui/Alert';
@@ -40,6 +48,7 @@ function BookAppointmentContent() {
   const [source, setSource] = useState<'api' | 'mock'>('api');
   const [error, setError] = useState<string | null>(null);
   const [confirmedAppointment, setConfirmedAppointment] = useState<Appointment | null>(null);
+  const slotRequestSeqRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,8 +61,8 @@ function BookAppointmentContent() {
         setClinicians(res.data);
         setSource(res.source);
 
-        if (!selectedClinicianId && res.data.length > 0) {
-          setSelectedClinicianId(res.data[0].id);
+        if (res.data.length > 0) {
+          setSelectedClinicianId((prev) => prev || res.data[0].id);
         }
       })
       .catch((err) => {
@@ -69,12 +78,15 @@ function BookAppointmentContent() {
       });
 
     return () => controller.abort();
-  }, [isDemoSession, selectedClinicianId]);
+  }, [isDemoSession]);
 
   const loadSlots = useCallback(
     async (clinicianId: string, signal?: AbortSignal) => {
+      const requestSeq = ++slotRequestSeqRef.current;
+
       if (!clinicianId) {
         setSlots([]);
+        setLoadingSlots(false);
         return;
       }
       setLoadingSlots(true);
@@ -84,21 +96,23 @@ function BookAppointmentContent() {
           { status: 'available' },
           { useMockOnly: isDemoSession, signal }
         );
-        if (signal?.aborted) return;
+        if (signal?.aborted || requestSeq !== slotRequestSeqRef.current) return;
         setSlots(res.data);
         setSource(res.source);
         setSelectedSlotId((prev) =>
           res.data.some((s) => s.id === prev && s.status === 'available') ? prev : ''
         );
       } catch (err) {
-        if (signal?.aborted) return;
+        if (signal?.aborted || requestSeq !== slotRequestSeqRef.current) return;
         setError(
           err instanceof ApiClientError
             ? err.message
             : 'Unable to load available time slots.'
         );
       } finally {
-        if (!signal?.aborted) setLoadingSlots(false);
+        if (!signal?.aborted && requestSeq === slotRequestSeqRef.current) {
+          setLoadingSlots(false);
+        }
       }
     },
     [isDemoSession]
@@ -349,6 +363,7 @@ function BookAppointmentContent() {
                   setSelectedSlotId(slot.id);
                   setError(null);
                 }}
+                onClearSelection={() => setSelectedSlotId('')}
                 loading={loadingSlots}
               />
             </div>

@@ -41,10 +41,10 @@ export function Input({
         aria-required={required || undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={`block w-full rounded-lg border bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus:outline-none ${
+        className={`block w-full rounded-lg border bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 transition-colors duration-150 focus-visible:outline-3 focus-visible:outline-blue-700 focus-visible:outline-offset-1 ${
           error
             ? 'border-red-600 focus:border-red-700 focus:ring-2 focus:ring-red-200'
-            : 'border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-blue-100'
+            : 'border-slate-300 focus:border-[#0f4c81] focus:ring-2 focus:ring-blue-200'
         } disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 ${className}`.trim()}
         {...rest}
       />

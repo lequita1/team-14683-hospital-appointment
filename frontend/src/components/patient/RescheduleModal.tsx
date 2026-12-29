@@ -151,6 +151,7 @@ export function RescheduleModal({
               setSelectedSlotId(slot.id);
               setError(null);
             }}
+            onClearSelection={() => setSelectedSlotId('')}
             loading={loadingSlots}
             excludeSlotId={appointment.slotId}
           />

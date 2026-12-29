@@ -18,21 +18,64 @@ export function ProtectedRoute({
   children,
   allowedRoles = ['patient'],
 }: ProtectedRouteProps) {
-  const { user, isLoading, isAuthenticated, logout } = useAuth();
+  const {
+    user,
+    token,
+    isLoading,
+    isAuthenticated,
+    authError,
+    retrySessionCheck,
+    logout,
+  } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
+  const hasPreservedTokenError = Boolean(authError && token && !user);
+
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
+    if (!isLoading && !isAuthenticated && !hasPreservedTokenError) {
       const search = typeof window !== 'undefined' ? window.location.search : '';
       const fullPath = pathname ? `${pathname}${search}` : '';
       const nextUrl = fullPath ? `?next=${encodeURIComponent(fullPath)}` : '';
       router.replace(`/login${nextUrl}`);
     }
-  }, [isLoading, isAuthenticated, pathname, router]);
+  }, [isLoading, isAuthenticated, hasPreservedTokenError, pathname, router]);
 
   if (isLoading) {
     return <LoadingState label="Verifying your session..." />;
+  }
+
+  if (hasPreservedTokenError && authError) {
+    return (
+      <Alert
+        tone="warning"
+        title="Authentication service temporarily unavailable"
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void retrySessionCheck()}
+            >
+              Retry
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void logout()}
+            >
+              Sign Out
+            </Button>
+          </div>
+        }
+      >
+        <p>{authError.message}</p>
+        <p className="mt-1 text-xs">
+          Your session was preserved so you can retry once the server is
+          reachable.
+        </p>
+      </Alert>
+    );
   }
 
   if (!isAuthenticated || !user) {

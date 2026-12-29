@@ -67,6 +67,9 @@ export default function DoctorsPage() {
         setClinicians(res.data);
         setMeta(res.meta);
         setSource(res.source);
+        if (res.meta && res.meta.totalPages > 0 && page > res.meta.totalPages) {
+          setPage(1);
+        }
       } catch (err) {
         if (signal?.aborted) return;
         if (err instanceof ApiClientError) {
@@ -197,8 +200,10 @@ export default function DoctorsPage() {
       <div aria-live="polite" className="text-sm text-slate-600">
         {!loading &&
           !error &&
-          `Showing ${clinicians.length} ${
-            clinicians.length === 1 ? 'clinician' : 'clinicians'
+          `Showing ${clinicians.length}${
+            meta && meta.total > clinicians.length ? ` of ${meta.total}` : ''
+          } ${
+            (meta?.total ?? clinicians.length) === 1 ? 'clinician' : 'clinicians'
           }${selectedSpecialty ? ` in ${selectedSpecialty}` : ''}${
             appliedSearch ? ` matching "${appliedSearch}"` : ''
           }.`}
