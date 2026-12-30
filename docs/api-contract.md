@@ -112,7 +112,7 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | `fullName` | String | Required, trimmed, fictional test name |
 | `email` | String | Required, unique, lowercase |
 | `phone` | String | Optional, fictional test format |
-| `dateOfBirth` | Date | Required (ISO date) |
+| `dateOfBirth` | Date | Optional (ISO date); registration does not collect it, so do not invent a value |
 | `isFictionalData` | Boolean | Required, default `true` (guardrail for demo/seed records) |
 | `createdAt` / `updatedAt` | Date | Mongoose timestamps |
 
@@ -176,6 +176,7 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | `patientId` | ObjectId (ref `Patient`) | Required |
 | `clinicianId` | ObjectId (ref `Clinician`) | Required |
 | `slotId` | ObjectId (ref `Slot`) | Required |
+| `startAt` / `endAt` | Date | Required UTC snapshot of the booked slot; update both when rescheduling |
 | `reasonForVisit` | String | Optional, brief administrative reason (no diagnostic data) |
 | `status` | String (enum) | `"booked" \| "checked_in" \| "completed" \| "cancelled" \| "rescheduled" \| "no_show"`, default `"booked"` |
 | `statusHistory` | Array\<Subdoc\> | Required; entries: `{ status, changedBy: ObjectId(User), reason?: String, changedAt: Date }` |
