@@ -13,6 +13,12 @@ const scheduleSchema = new mongoose.Schema(
       type: Number,
       min: 0,
       max: 6,
+      validate: {
+        validator(value) {
+          return Number.isInteger(value);
+        },
+        message: 'Day of week must be an integer between 0 and 6.',
+      },
     },
     effectiveFrom: {
       type: Date,
@@ -56,6 +62,12 @@ const scheduleSchema = new mongoose.Schema(
       required: true,
       min: 10,
       max: 120,
+      validate: {
+        validator(value) {
+          return Number.isInteger(value);
+        },
+        message: 'Slot duration must be an integer number of minutes.',
+      },
     },
     isActive: {
       type: Boolean,
