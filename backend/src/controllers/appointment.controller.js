@@ -1,7 +1,9 @@
 import {
+  cancelAppointment,
   createAppointment,
   getAppointmentById as readAppointmentById,
   listMyAppointments as readMyAppointments,
+  rescheduleAppointment,
 } from '../services/appointment.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { serializeAppointment } from '../utils/serializers.js';
@@ -38,6 +40,33 @@ export async function getAppointmentById(req, res) {
   });
 
   return sendSuccess(res, {
+    data: serializeAppointment(appointment),
+  });
+}
+
+export async function cancelAppointmentById(req, res) {
+  const appointment = await cancelAppointment({
+    appointmentId: req.params.id,
+    reason: req.validated.body.reason,
+    user: req.user,
+  });
+
+  return sendSuccess(res, {
+    message: 'Appointment cancelled successfully.',
+    data: serializeAppointment(appointment),
+  });
+}
+
+export async function rescheduleAppointmentById(req, res) {
+  const appointment = await rescheduleAppointment({
+    appointmentId: req.params.id,
+    newSlotId: req.validated.body.newSlotId,
+    reason: req.validated.body.reason,
+    user: req.user,
+  });
+
+  return sendSuccess(res, {
+    message: 'Appointment rescheduled successfully.',
     data: serializeAppointment(appointment),
   });
 }
