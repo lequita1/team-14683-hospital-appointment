@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { APPOINTMENT_STATUSES } from '../models/Appointment.js';
+import { dateQuerySchema } from './dateQuery.js';
+
+const pageNumberSchema = z.coerce.number().int().positive();
 
 export const createAppointmentSchema = {
   body: z
@@ -14,3 +18,22 @@ export const createAppointmentSchema = {
     })
     .strict(),
 };
+
+export const appointmentListQuerySchema = z
+  .object({
+    status: z.enum(APPOINTMENT_STATUSES).optional(),
+    from: dateQuerySchema().optional(),
+    to: dateQuerySchema({ isEndDate: true }).optional(),
+    page: pageNumberSchema.default(1),
+    limit: pageNumberSchema.max(100).default(20),
+  })
+  .strict()
+  .superRefine((query, context) => {
+    if (query.from && query.to && query.to < query.from) {
+      context.addIssue({
+        code: 'custom',
+        path: ['to'],
+        message: 'to must be on or after from.',
+      });
+    }
+  });
