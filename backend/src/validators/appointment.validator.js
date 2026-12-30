@@ -37,3 +37,29 @@ export const appointmentListQuerySchema = z
       });
     }
   });
+
+export const cancelAppointmentSchema = {
+  body: z
+    .object({
+      reason: z
+        .string()
+        .trim()
+        .max(300, 'Cancellation reason must not exceed 300 characters.')
+        .optional(),
+    })
+    .strict()
+    .default({}),
+};
+
+export const rescheduleAppointmentSchema = {
+  body: z
+    .object({
+      newSlotId: z.string({ error: 'New slot ID is required.' }),
+      reason: z
+        .string()
+        .trim()
+        .max(300, 'Reschedule reason must not exceed 300 characters.')
+        .optional(),
+    })
+    .strict(),
+};
