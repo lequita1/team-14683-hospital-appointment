@@ -59,5 +59,16 @@ export function serializeAppointment(appointment) {
     }
   }
 
+  if (Object.hasOwn(appointment, 'clinician')) {
+    serialized.clinician = appointment.clinician
+      ? {
+          id: appointment.clinician._id.toString(),
+          fullName: appointment.clinician.fullName,
+          specialty: appointment.clinician.specialty,
+          department: appointment.clinician.department,
+        }
+      : null;
+  }
+
   return serialized;
 }
