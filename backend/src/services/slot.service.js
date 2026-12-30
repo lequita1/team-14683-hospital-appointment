@@ -28,6 +28,27 @@ export async function claimSlot({
   );
 }
 
+export async function releaseSlot({
+  slotId,
+  appointmentId,
+  session,
+}) {
+  return Slot.findOneAndUpdate(
+    {
+      _id: slotId,
+      activeAppointmentId: appointmentId,
+    },
+    {
+      $set: {
+        status: 'available',
+        activeAppointmentId: null,
+      },
+      $inc: { version: 1 },
+    },
+    { returnDocument: 'after', session }
+  );
+}
+
 export async function listClinicianSlots({ clinicianId, query, user }) {
   const clinician = await Clinician.findOne({
     _id: clinicianId,
