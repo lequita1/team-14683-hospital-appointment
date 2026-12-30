@@ -17,6 +17,7 @@ export const env = {
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000',
   REMINDER_PROVIDER_MODE: process.env.REMINDER_PROVIDER_MODE || 'sandbox',
   CLINIC_UTC_OFFSET_MINUTES: Number(process.env.CLINIC_UTC_OFFSET_MINUTES || '480'),
+  SEED_DEFAULT_PASSWORD: process.env.SEED_DEFAULT_PASSWORD || '',
 };
 
 /**
