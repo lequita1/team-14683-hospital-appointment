@@ -1,12 +1,13 @@
 import mongoose from 'mongoose';
 import { Appointment } from '../models/Appointment.js';
 import { Clinician } from '../models/Clinician.js';
+import { Slot } from '../models/Slot.js';
 import { AppError } from '../utils/apiResponse.js';
 import {
   assertAppointmentAccess,
   getAppointmentListScope,
 } from './appointmentAccess.js';
-import { claimSlot } from './slot.service.js';
+import { claimSlot, releaseSlot } from './slot.service.js';
 import { findOrCreatePatientForUser, findPatientById } from './patient.service.js';
 import { runInTransaction } from '../utils/transaction.js';
 
@@ -15,6 +16,7 @@ const REMINDER_LEAD_TIME_MS = 24 * 60 * 60 * 1000;
 const APPOINTMENT_LIST_FIELDS =
   'patientId clinicianId slotId startAt endAt reasonForVisit status statusHistory reminder createdAt updatedAt';
 const CLINICIAN_FIELDS = '_id fullName specialty department';
+const CANCELLED_ALLOWED_STATUSES = ['booked'];
 
 function validationError(field, issue) {
   return new AppError(
@@ -254,4 +256,252 @@ export async function getAppointmentById({ appointmentId, user }) {
   const [appointmentWithClinician] = await attachClinicianDetails([appointment]);
 
   return appointmentWithClinician;
+}
+
+export async function cancelAppointment({
+  appointmentId,
+  reason,
+  user,
+}) {
+  if (!OBJECT_ID_PATTERN.test(appointmentId)) {
+    throw new AppError(400, 'INVALID_ID', 'Invalid "id" identifier.');
+  }
+
+  const appointment = await Appointment.findById(appointmentId)
+    .select(
+      'patientId clinicianId slotId startAt endAt status statusHistory reminder'
+    )
+    .lean();
+
+  if (!appointment) {
+    throw new AppError(404, 'NOT_FOUND', 'Appointment not found.');
+  }
+
+  await assertAppointmentAccess(appointment, user);
+
+  const allowedStatuses =
+    user.role === 'patient'
+      ? [...CANCELLED_ALLOWED_STATUSES]
+      : user.role === 'receptionist' || user.role === 'clinician'
+        ? ['booked', 'checked_in']
+        : [];
+
+  if (!allowedStatuses.includes(appointment.status)) {
+    throw new AppError(
+      409,
+      'INVALID_STATE_TRANSITION',
+      'The appointment cannot be cancelled from its current status.'
+    );
+  }
+
+  const changedAt = new Date();
+
+  return runInTransaction(async (session) => {
+    const cancelled = await Appointment.findOneAndUpdate(
+      {
+        _id: appointment._id,
+        status: { $in: allowedStatuses },
+      },
+      {
+        $set: {
+          status: 'cancelled',
+          'reminder.status': 'cancelled',
+        },
+        $push: {
+          statusHistory: {
+            status: 'cancelled',
+            changedBy: user.id,
+            reason,
+            changedAt,
+          },
+        },
+      },
+      { returnDocument: 'after', session }
+    );
+
+    if (!cancelled) {
+      throw new AppError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'The appointment state changed before it could be cancelled.'
+      );
+    }
+
+    const released = await releaseSlot({
+      slotId: appointment.slotId,
+      appointmentId: appointment._id,
+      session,
+    });
+
+    if (!released) {
+      throw new AppError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'The appointment slot could not be released.'
+      );
+    }
+
+    return cancelled;
+  });
+}
+
+export async function rescheduleAppointment({
+  appointmentId,
+  newSlotId,
+  reason,
+  user,
+}) {
+  if (!OBJECT_ID_PATTERN.test(appointmentId)) {
+    throw new AppError(400, 'INVALID_ID', 'Invalid "id" identifier.');
+  }
+
+  if (!OBJECT_ID_PATTERN.test(newSlotId)) {
+    throw new AppError(400, 'INVALID_ID', 'Invalid "newSlotId" identifier.');
+  }
+
+  if (user.role === 'clinician') {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'Clinicians cannot reschedule appointments.'
+    );
+  }
+
+  const appointment = await Appointment.findById(appointmentId)
+    .select(
+      'patientId clinicianId slotId startAt endAt status statusHistory reminder'
+    )
+    .lean();
+
+  if (!appointment) {
+    throw new AppError(404, 'NOT_FOUND', 'Appointment not found.');
+  }
+
+  await assertAppointmentAccess(appointment, user);
+
+  if (appointment.status !== 'booked') {
+    throw new AppError(
+      409,
+      'INVALID_STATE_TRANSITION',
+      'Only booked appointments can be rescheduled.'
+    );
+  }
+
+  if (appointment.slotId.toString() === newSlotId) {
+    throw new AppError(
+      422,
+      'VALIDATION_ERROR',
+      'The appointment is already assigned to the selected slot.',
+      [{ field: 'newSlotId', issue: 'Choose a different slot.' }]
+    );
+  }
+
+  const newSlot = await Slot.findOne({
+    _id: newSlotId,
+    clinicianId: appointment.clinicianId,
+    status: 'available',
+    startAt: { $gt: new Date() },
+  })
+    .select('_id clinicianId startAt endAt')
+    .lean();
+
+  if (!newSlot) {
+    const slotExistsForOtherClinician = await Slot.exists({
+      _id: newSlotId,
+      clinicianId: { $ne: appointment.clinicianId },
+    });
+
+    if (slotExistsForOtherClinician) {
+      throw new AppError(
+        422,
+        'VALIDATION_ERROR',
+        'The selected slot belongs to another clinician.',
+        [{ field: 'newSlotId', issue: 'Choose a slot for the assigned clinician.' }]
+      );
+    }
+
+    throw new AppError(
+      409,
+      'SLOT_ALREADY_BOOKED',
+      'The selected time slot is no longer available. Please choose another slot.'
+    );
+  }
+
+  const now = new Date();
+
+  return runInTransaction(async (session) => {
+    const claimed = await claimSlot({
+      slotId: newSlot._id,
+      clinicianId: appointment.clinicianId,
+      appointmentId: appointment._id,
+      session,
+    });
+
+    if (!claimed) {
+      throw new AppError(
+        409,
+        'SLOT_ALREADY_BOOKED',
+        'The selected time slot is no longer available. Please choose another slot.'
+      );
+    }
+
+    const rescheduled = await Appointment.findOneAndUpdate(
+      {
+        _id: appointment._id,
+        status: 'booked',
+        slotId: appointment.slotId,
+      },
+      {
+        $set: {
+          slotId: claimed._id,
+          startAt: claimed.startAt,
+          endAt: claimed.endAt,
+          reminder: buildReminder(claimed.startAt, now),
+        },
+        $push: {
+          statusHistory: {
+            $each: [
+              {
+                status: 'rescheduled',
+                changedBy: user.id,
+                reason,
+                changedAt: now,
+              },
+              {
+                status: 'booked',
+                changedBy: user.id,
+                reason,
+                changedAt: now,
+              },
+            ],
+          },
+        },
+      },
+      { returnDocument: 'after', session }
+    );
+
+    if (!rescheduled) {
+      throw new AppError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'The appointment state changed before it could be rescheduled.'
+      );
+    }
+
+    const released = await releaseSlot({
+      slotId: appointment.slotId,
+      appointmentId: appointment._id,
+      session,
+    });
+
+    if (!released) {
+      throw new AppError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'The previous appointment slot could not be released.'
+      );
+    }
+
+    return rescheduled;
+  });
 }
