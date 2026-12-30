@@ -4,6 +4,30 @@ import { AppError } from '../utils/apiResponse.js';
 
 const DEFAULT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
+export async function claimSlot({
+  slotId,
+  clinicianId,
+  appointmentId,
+  session,
+}) {
+  return Slot.findOneAndUpdate(
+    {
+      _id: slotId,
+      clinicianId,
+      status: 'available',
+      startAt: { $gt: new Date() },
+    },
+    {
+      $set: {
+        status: 'booked',
+        activeAppointmentId: appointmentId,
+      },
+      $inc: { version: 1 },
+    },
+    { returnDocument: 'after', session }
+  );
+}
+
 export async function listClinicianSlots({ clinicianId, query, user }) {
   const clinician = await Clinician.findOne({
     _id: clinicianId,
