@@ -90,12 +90,14 @@
 | Directory (`GET /clinicians`, `GET /clinicians/:id`, `GET /specialties`) | Read-only (public active listings) | Read-only | Read-only | Read-only |
 | View Open Slots (`GET /clinicians/:id/slots`) | Read-only (open times only, no patient info) | Read-only | Read-only | Read-only |
 | Book Appointment (`POST /appointments`) | `401` | Own only | On behalf of patient | `403` |
-| List My Appointments (`GET /appointments/me`) | `401` | Own only | `403` (use staff queue/list) | Own schedule only |
+| List My Appointments (`GET /appointments/me`) | `401` | Own only | `403` (use `GET /appointments`) | Own schedule only |
+| List All Appointments (`GET /appointments`) | `401` | `403` | List/filter all (display summaries, no `notes`) | `403` |
+| Search Patients (`GET /patients`) | `401` | `403` | Search fictional patient profiles (booking lookup) | `403` |
 | View Appointment (`GET /appointments/:id`) | `401` | Own only (no internal notes) | Any (operational fields) | Assigned only |
 | Reschedule / Cancel (`PATCH /appointments/:id/reschedule`, `.../cancel`) | `401` | Own only | Any | Assigned (cancel/update per policy) |
 | Queue & Check-in (`POST /queue/check-in`, `GET /queue`, `PATCH /queue/:id/status`) | `401` | `403` | Full clinic queue | Assigned clinician queue (read & advance consultation) |
 | Reminders (`GET/POST /appointments/:id/reminders`, `PATCH /reminders/:id`) | `401` | Read own (create/update `403`) | Create/read/update | Read assigned |
-| Appointment Notes (`GET/POST /appointments/:id/notes`) | `401` | `403` | Read/create `staff_internal` only (`clinician_only` hidden / `403`) | Full read/create on assigned visits (`clinician_only` & `staff_internal`) |
+| Appointment Notes (`GET/POST /appointments/:id/notes`) | `401` | `403` | `GET`: `200` (`staff_internal` only; `clinician_only` filtered out) / `POST`: `staff_internal` only (`clinician_only` returns `403 FORBIDDEN`) | Full read/create on assigned visits (`clinician_only` & `staff_internal`) |
 
 ---
 
@@ -112,7 +114,7 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | `fullName` | String | Required, trimmed, fictional test name |
 | `email` | String | Required, unique, lowercase |
 | `phone` | String | Optional, fictional test format |
-| `dateOfBirth` | Date | Required (ISO date) |
+| `dateOfBirth` | Date | Optional (ISO date); registration does not collect it, so do not invent a value |
 | `isFictionalData` | Boolean | Required, default `true` (guardrail for demo/seed records) |
 | `createdAt` / `updatedAt` | Date | Mongoose timestamps |
 
@@ -176,10 +178,11 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | `patientId` | ObjectId (ref `Patient`) | Required |
 | `clinicianId` | ObjectId (ref `Clinician`) | Required |
 | `slotId` | ObjectId (ref `Slot`) | Required |
+| `startAt` / `endAt` | Date | Required UTC snapshot of the booked slot; update both when rescheduling |
 | `reasonForVisit` | String | Optional, brief administrative reason (no diagnostic data) |
 | `status` | String (enum) | `"booked" \| "checked_in" \| "completed" \| "cancelled" \| "rescheduled" \| "no_show"`, default `"booked"` |
 | `statusHistory` | Array\<Subdoc\> | Required; entries: `{ status, changedBy: ObjectId(User), reason?: String, changedAt: Date }` |
-| `reminder` | Object (subdoc) | Core 05 sandbox tracking: `{ channel: "email" \| "sms" \| "in_app", scheduledFor: Date, status: "pending" \| "sent" \| "failed" \| "cancelled", sentAt?: Date }` |
+| `reminder` | Object (subdoc) | Core 05 sandbox summary: `{ channel: "email" \| "sms" \| "in_app", scheduledFor: Date, status: "pending" \| "sent" \| "failed" \| "cancelled", sentAt?: Date }`. Kept synced to the latest `Reminder` document (Section 3.6.1) for compatibility with existing booking, reschedule, and cancel responses. |
 | `notes` | Array\<Subdoc\> | Core 06 entries: `{ authorId: ObjectId(User), authorRole: "clinician" \| "receptionist", visibility: "clinician_only" \| "staff_internal", content: String, createdAt: Date }`. **Strictly excluded from patient API responses** (no field projection sent to patient role). |
 | `createdAt` / `updatedAt` | Date | Mongoose timestamps |
 
@@ -209,6 +212,24 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 - **Unique compound index:** `{ queueDate: 1, ticketNumber: 1 }`.
 - Live board query: `{ clinicianId: 1, queueDate: 1, status: 1, checkedInAt: 1 }`.
 
+#### 3.6.1 `Reminder` (Core 05 Delivery Log Collection)
+
+| Field | Type | Constraints / Notes |
+| --- | --- | --- |
+| `_id` | ObjectId | Primary key (serialized as `id`) |
+| `appointmentId` | ObjectId (ref `Appointment`) | Required |
+| `channel` | String (enum) | `"email" \| "sms" \| "in_app"`, required |
+| `scheduledFor` | Date | Required (UTC) |
+| `status` | String (enum) | `"pending" \| "sent" \| "failed" \| "cancelled"`, default `"pending"` |
+| `sentAt` | Date \| `null` | Nullable; set when simulated delivery succeeds |
+| `attemptCount` | Number | Required, default `0` |
+| `mode` | String (enum) | `"sandbox"`, required (no live external provider calls) |
+| `note` | String | Optional, trimmed, max `300` chars (administrative note only) |
+| `createdBy` | ObjectId (ref `User`) | Required |
+| `createdAt` / `updatedAt` | Date | Mongoose timestamps |
+
+**Indexes:** `{ appointmentId: 1, createdAt: -1 }`, `{ status: 1, scheduledFor: 1 }`.
+
 ### 3.7 Double-Booking Prevention & Atomic Slot Release
 
 1. **Booking (`POST /appointments`)**
@@ -223,7 +244,16 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
      2. Set `Appointment.status = "cancelled"` and append a `statusHistory` entry.
      3. Atomically release the slot: `Slot.findOneAndUpdate({ _id: appointment.slotId, activeAppointmentId: appointment._id }, { $set: { status: "available", activeAppointmentId: null }, $inc: { version: 1 } }, { session })`.
 3. **Reschedule (`PATCH /appointments/:id/reschedule`)**
-   - Inside a single transaction: atomically claim the new slot (returning `409` if unavailable), release the old slot back to `"available"`, mark the old appointment `"rescheduled"` (or update with audit trail in `statusHistory`), and create/link the active appointment on the new slot.
+   - Inside a single transaction: atomically claim the new slot (returning `409` if unavailable), update the existing appointment's `slotId`, `startAt`, `endAt`, and reminder, append `rescheduled` then `booked` history entries, and release the old slot back to `"available"`.
+   - The appointment ID remains unchanged. The target slot must belong to the same clinician; selecting another clinician's slot returns `422`.
+
+#### Booking defaults and implementation policy
+
+- A missing `Patient` profile is created from the authenticated `User` on the first booking. `dateOfBirth` remains omitted rather than using an invented value.
+- Appointment `startAt` and `endAt` are snapshots of the claimed slot and are refreshed during rescheduling.
+- Clinic-local schedule times use the fixed integer `CLINIC_UTC_OFFSET_MINUTES` offset (default `480`). This configuration does not apply daylight-saving transitions.
+- Patients may cancel only `booked` appointments. Receptionists and the assigned clinician may cancel `booked` or `checked_in` appointments. If a checked-in appointment has a queue entry, the queue implementation is responsible for marking that ticket `skipped` in the same coordinated transition.
+- All booking, cancellation, and rescheduling writes require a MongoDB replica set because the services use multi-document transactions.
 
 ---
 
@@ -317,15 +347,29 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
 | `PATCH` | `/appointments/:id/reschedule` | `patient` (own), `receptionist` | Move appointment atomically to `newSlotId` and release the previous slot back to `available`. Body: `{ "newSlotId": "...", "reason": "..." }`. |
-| `PATCH` | `/appointments/:id/cancel` | `patient` (own), `receptionist`, `clinician` (assigned) | Cancel appointment, append to `statusHistory`, and atomically release the slot back to `available`. Body: `{ "reason": "..." }`. |
+| `PATCH` | `/appointments/:id/cancel` | `patient` (own), `receptionist`, `clinician` (assigned) | Cancel appointment, append to `statusHistory`, and atomically release the slot back to `available`. Patients may cancel `booked`; receptionist and assigned clinician may cancel `booked` or `checked_in`. Body: `{ "reason": "..." }`. |
+
+#### 4.4.1 Staff Read Endpoints (Receptionist Lookup)
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/appointments` | `receptionist` | List and filter all appointments. Query params: `status`, `clinicianId`, `patientId`, `from`, `to`, `page`, `limit` (`1..100`). Returns `Appointment[]` + `meta`, attaching lightweight `patient: { id, fullName, email }` and `clinician: { id, fullName, specialty, department }` summaries, omitting `notes`. |
+| `GET` | `/patients` | `receptionist` | Search fictional patient profiles for booking on behalf of a patient. Query params: `search` (max `100`, regex-escaped), `page`, `limit` (`1..100`). Returns `{ id, fullName, email, phone? }[]` + `meta`. |
 
 ### 4.5 Core 04 — Reception Queue & Check-in
+
+> Reuse the existing `Patient` model (`backend/src/models/Patient.js`, added in Core 02–03 / PR #14).
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
 | `POST` | `/queue/check-in` | `receptionist` | Check in a `booked` appointment, update appointment status to `checked_in`, and issue a queue ticket. |
-| `GET` | `/queue` | `receptionist`, `clinician` | List active queue entries. Query params: `date` (`YYYY-MM-DD`), `clinicianId`, `status`, `page`, `limit`. Clinicians are scoped to their own queue server-side. |
-| `PATCH` | `/queue/:id/status` | `receptionist`, `clinician` (assigned) | Advance queue status (`waiting -> called -> in_consultation -> completed` or `skipped`). Marking `completed` also updates the linked `Appointment.status` to `completed`. |
+| `GET` | `/queue` | `receptionist`, `clinician` | List active queue entries. Query params: `date` (`YYYY-MM-DD`), `clinicianId`, `status`, `page`, `limit`. Clinicians are scoped to their own queue server-side. Returns `Queue[]` + `meta`; queue items include optional lightweight `patient: { id, fullName }` and `clinician: { id, fullName, specialty, department }` summaries alongside the existing fields. |
+| `PATCH` | `/queue/:id/status` | `receptionist`, `clinician` (assigned) | Advance queue status. Allowed transitions: `waiting -> called -> in_consultation -> completed`, and `waiting \| called \| in_consultation -> skipped`. Marking `completed` also updates the linked `Appointment.status` to `completed`. |
+
+**Queue implementation rules:**
+- `queueDate` (`"YYYY-MM-DD"`) is derived using the fixed clinic offset `CLINIC_UTC_OFFSET_MINUTES`.
+- Ticket numbers (e.g., `"A-001"`, unique per `{ queueDate, ticketNumber }`) must be generated in a concurrency-safe manner (e.g., atomic counter or retry on duplicate key).
+- Cancelling a `checked_in` appointment transitions its linked `Queue` ticket to `skipped` in the same transaction.
 
 #### Sample Request — `POST /api/v1/queue/check-in`
 
@@ -362,16 +406,57 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| `GET` | `/appointments/:id/reminders` | `patient` (own), `receptionist`, `clinician` (assigned) | Get reminder metadata/delivery log for the appointment. |
-| `POST` | `/appointments/:id/reminders` | `receptionist` | Schedule or trigger a simulated sandbox reminder (`channel`, `scheduledFor`). |
-| `PATCH` | `/reminders/:id` | `receptionist` | Update reminder schedule/channel or cancel/retry in sandbox mode. |
+| `GET` | `/appointments/:id/reminders` | `patient` (own), `receptionist`, `clinician` (assigned) | Returns `Reminder[]` delivery log from the `Reminder` collection, sorted newest-first (`createdAt: -1`). |
+| `POST` | `/appointments/:id/reminders` | `receptionist` | Schedule or trigger a simulated sandbox reminder. Body: `{ "channel": "email" \| "sms" \| "in_app", "scheduledFor": "<ISO-8601 UTC>", "sendNow"?: boolean, "note"?: string }`. When `sendNow: true` in sandbox mode, simulates immediate delivery (`status: "sent"`, `sentAt: now`, `attemptCount: 1`). Syncs `Appointment.reminder` to the created summary. |
+| `PATCH` | `/reminders/:id` | `receptionist` | Update a reminder (`:id` is `Reminder._id`). Body: `{ "channel"?, "scheduledFor"?, "action"?: "send" \| "retry" \| "cancel", "note"? }`. Updates `Appointment.reminder` if this is the latest reminder for the appointment. |
+
+**Typical errors:** `400 INVALID_ID`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 INVALID_STATE_TRANSITION`, `422 VALIDATION_ERROR`.
 
 ### 4.7 Core 06 — Role-Restricted Appointment Notes
 
+> **Implementation note (Issue #7):** Core 06 will enable subdocument `_id` on `noteSchema` by removing `{ _id: false }` in `backend/src/models/Appointment.js:86` so each note serializes with a stable `id`.
+>
+> **Serialized note shape:** `{ id, authorId, authorRole, visibility, content, createdAt }`. Notes are operational/visit coordination notes only — **no medical diagnosis content**.
+
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
-| `GET` | `/appointments/:id/notes` | `clinician` (assigned), `receptionist` (`staff_internal` only) | Retrieve notes permitted for caller's role. **`patient` always receives `403 FORBIDDEN`.** Unassigned clinicians receive `403 FORBIDDEN`. |
-| `POST` | `/appointments/:id/notes` | `clinician` (assigned), `receptionist` (`staff_internal` only) | Append a note `{ "visibility": "clinician_only" \| "staff_internal", "content": "..." }`. **`patient` always receives `403 FORBIDDEN`.** Receptionists attempting `clinician_only` receive `403 FORBIDDEN`. |
+| `GET` | `/appointments/:id/notes` | `clinician` (assigned), `receptionist` (`staff_internal` only) | Returns `Note[]` sorted chronologically (`createdAt: 1`). `receptionist` receives `200` with `staff_internal` notes only (`clinician_only` filtered out). **`patient` and unassigned `clinician` always receive `403 FORBIDDEN`.** |
+| `POST` | `/appointments/:id/notes` | `clinician` (assigned), `receptionist` (`staff_internal` only) | Body: `{ "visibility": "clinician_only" \| "staff_internal", "content": "..." }` (`content` trimmed, `1..1000` chars). Returns `201` with the created note. `receptionist` submitting `clinician_only`, any `patient`, and unassigned `clinician` receive `403 FORBIDDEN`. |
+
+#### Sample Response — `GET /api/v1/appointments/:id/notes` (`200 OK`)
+
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "id": "678791a2c4b8e10012ab5555",
+      "authorId": "678791a2c4b8e10012ab0050",
+      "authorRole": "receptionist",
+      "visibility": "staff_internal",
+      "content": "Patient requested confirmation of arrival window at reception.",
+      "createdAt": "2026-01-20T00:52:00.000Z"
+    }
+  ]
+}
+```
+
+#### Sample Response — `POST /api/v1/appointments/:id/notes` (`201 Created`)
+
+```json
+{
+  "success": true,
+  "message": "Appointment note added.",
+  "data": {
+    "id": "678791a2c4b8e10012ab5556",
+    "authorId": "678791a2c4b8e10012ab1111",
+    "authorRole": "clinician",
+    "visibility": "clinician_only",
+    "content": "Follow-up scheduling preference noted for next month.",
+    "createdAt": "2026-01-20T01:28:00.000Z"
+  }
+}
+```
 
 ---
 
