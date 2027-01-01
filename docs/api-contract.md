@@ -212,6 +212,12 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 - **Unique compound index:** `{ queueDate: 1, ticketNumber: 1 }`.
 - Live board query: `{ clinicianId: 1, queueDate: 1, status: 1, checkedInAt: 1 }`.
 
+An internal `QueueCounter` collection stores `{ _id: "YYYY-MM-DD", seq: Number }`
+for each clinic-local date. The date key is unique via MongoDB's `_id` index;
+`seq` starts at zero and is a non-negative integer. Check-in will increment it
+transactionally to allocate one clinic-wide `A-` ticket series per day.
+Clinic-local dates use the fixed `CLINIC_UTC_OFFSET_MINUTES` offset.
+
 #### 3.6.1 `Reminder` (Core 05 Delivery Log Collection)
 
 | Field | Type | Constraints / Notes |
