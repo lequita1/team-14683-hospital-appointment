@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.routes.js';
 import clinicianRoutes from './routes/clinician.routes.js';
 import healthRoutes from './routes/health.routes.js';
 import appointmentRoutes from './routes/appointment.routes.js';
+import reminderRoutes from './routes/reminder.routes.js';
 import slotRoutes from './routes/slot.routes.js';
 
 const app = express();
@@ -42,6 +43,7 @@ app.use('/api/v1/clinicians', clinicianRoutes);
 app.use('/api/v1/clinicians', slotRoutes);
 app.get('/api/v1/specialties', getSpecialties);
 app.use('/api/v1/appointments', appointmentRoutes);
+app.use('/api/v1/reminders', reminderRoutes);
 
 // 404 & centralized error handler
 app.use(notFoundHandler);

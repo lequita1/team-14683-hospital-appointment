@@ -102,3 +102,38 @@ export function serializeAppointmentNote(note) {
         : new Date(note.createdAt).toISOString(),
   };
 }
+
+export function serializeReminder(reminder) {
+  const serialized = {
+    id: reminder._id.toString(),
+    appointmentId: reminder.appointmentId.toString(),
+    channel: reminder.channel,
+    scheduledFor:
+      reminder.scheduledFor instanceof Date
+        ? reminder.scheduledFor.toISOString()
+        : new Date(reminder.scheduledFor).toISOString(),
+    status: reminder.status,
+    sentAt: reminder.sentAt
+      ? reminder.sentAt instanceof Date
+        ? reminder.sentAt.toISOString()
+        : new Date(reminder.sentAt).toISOString()
+      : null,
+    attemptCount: reminder.attemptCount,
+    mode: reminder.mode,
+    createdBy: reminder.createdBy.toString(),
+    createdAt:
+      reminder.createdAt instanceof Date
+        ? reminder.createdAt.toISOString()
+        : new Date(reminder.createdAt).toISOString(),
+    updatedAt:
+      reminder.updatedAt instanceof Date
+        ? reminder.updatedAt.toISOString()
+        : new Date(reminder.updatedAt).toISOString(),
+  };
+
+  if (reminder.note !== undefined) {
+    serialized.note = reminder.note;
+  }
+
+  return serialized;
+}
