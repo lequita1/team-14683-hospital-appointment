@@ -1,4 +1,8 @@
-import { checkInAppointment, listQueue } from '../services/queue.service.js';
+import {
+  checkInAppointment,
+  listQueue,
+  updateQueueStatus,
+} from '../services/queue.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { serializeQueueEntry } from '../utils/serializers.js';
 
@@ -24,5 +28,18 @@ export async function getQueue(req, res) {
   return sendSuccess(res, {
     data: result.entries.map(serializeQueueEntry),
     meta: result.meta,
+  });
+}
+
+export async function changeQueueStatus(req, res) {
+  const entry = await updateQueueStatus({
+    queueId: req.params.id,
+    status: req.validated.body.status,
+    user: req.user,
+  });
+
+  return sendSuccess(res, {
+    message: 'Queue status updated successfully.',
+    data: serializeQueueEntry(entry),
   });
 }

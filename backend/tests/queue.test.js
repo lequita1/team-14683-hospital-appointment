@@ -5,9 +5,11 @@ import request from 'supertest';
 import { Appointment } from '../src/models/Appointment.js';
 import { Queue } from '../src/models/Queue.js';
 import { QueueCounter } from '../src/models/QueueCounter.js';
+import { Slot } from '../src/models/Slot.js';
 import {
   createBookingFixture,
   createUser,
+  createSlot,
   resetDatabase,
   setupTestDatabase,
   teardownTestDatabase,
@@ -274,4 +276,104 @@ test('queue listing rejects unauthorized callers and invalid query parameters', 
     .query({ clinicianId: 'invalid' });
   assert.equal(invalidId.status, 400);
   assert.equal(invalidId.body.error.code, 'INVALID_ID');
+});
+
+function changeStatus(queueId, status, token) {
+  return request(app)
+    .patch(`/api/v1/queue/${queueId}/status`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ status });
+}
+
+test('full queue progression completes the appointment without releasing its slot', async () => {
+  const fixture = await createBookingFixture('queue-complete');
+  const slot = await createSlot({
+    clinician: fixture.clinician,
+    startAt: new Date(),
+    status: 'booked',
+  });
+  const appointment = await createAppointment(fixture, { slotId: slot._id });
+  const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+  assert.equal(checkedIn.status, 201);
+  const queueId = checkedIn.body.data.id;
+
+  const invalid = await changeStatus(queueId, 'completed', fixture.receptionistToken);
+  assert.equal(invalid.status, 409);
+  assert.equal((await Queue.findById(queueId)).status, 'waiting');
+
+  for (const status of ['called', 'in_consultation', 'completed']) {
+    const response = await changeStatus(queueId, status, fixture.clinicianToken);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.data.status, status);
+    assert.deepEqual(response.body.data.patient, checkedIn.body.data.patient);
+    assert.deepEqual(response.body.data.clinician, checkedIn.body.data.clinician);
+    assert.equal(response.body.data.handledBy, fixture.clinicianUser._id.toString());
+  }
+  const ticket = await Queue.findById(queueId);
+  const stored = await Appointment.findById(appointment._id);
+  assert.ok(ticket.calledAt instanceof Date);
+  assert.ok(ticket.completedAt >= ticket.calledAt);
+  assert.equal(stored.status, 'completed');
+  assert.equal(stored.statusHistory.at(-1).status, 'completed');
+  assert.equal(stored.statusHistory.at(-1).changedBy.toString(), fixture.clinicianUser._id.toString());
+  assert.equal((await Slot.findById(slot._id)).status, 'booked');
+  assert.equal((await changeStatus(queueId, 'skipped', fixture.receptionistToken)).status, 409);
+});
+
+test('skipping active tickets preserves checked-in appointments and is final', async () => {
+  const fixture = await createBookingFixture('queue-skip');
+  for (const currentStatus of ['waiting', 'called', 'in_consultation']) {
+    const appointment = await createAppointment(fixture);
+    const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+    await Queue.updateOne({ _id: checkedIn.body.data.id }, { $set: { status: currentStatus } });
+    const response = await changeStatus(checkedIn.body.data.id, 'skipped', fixture.receptionistToken);
+    assert.equal(response.status, 200);
+    assert.equal((await Appointment.findById(appointment._id)).status, 'checked_in');
+    assert.equal((await changeStatus(checkedIn.body.data.id, 'called', fixture.receptionistToken)).status, 409);
+  }
+});
+
+test('completion rolls back the ticket if the appointment is no longer checked in', async () => {
+  const fixture = await createBookingFixture('queue-complete-rollback');
+  const appointment = await createAppointment(fixture);
+  const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+  const queueId = checkedIn.body.data.id;
+  await Queue.updateOne({ _id: queueId }, { $set: { status: 'in_consultation' } });
+  await Appointment.updateOne({ _id: appointment._id }, { $set: { status: 'cancelled' } });
+  const response = await changeStatus(queueId, 'completed', fixture.receptionistToken);
+  assert.equal(response.status, 409);
+  const ticket = await Queue.findById(queueId);
+  assert.equal(ticket.status, 'in_consultation');
+  assert.equal(ticket.completedAt, null);
+});
+
+test('two simultaneous status updates advance a ticket only once', async () => {
+  const fixture = await createBookingFixture('queue-transition-race');
+  const appointment = await createAppointment(fixture);
+  const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+  const responses = await Promise.all([
+    changeStatus(checkedIn.body.data.id, 'called', fixture.receptionistToken),
+    changeStatus(checkedIn.body.data.id, 'called', fixture.clinicianToken),
+  ]);
+  assert.deepEqual(responses.map((response) => response.status).sort(), [200, 409]);
+  assert.equal((await Queue.findById(checkedIn.body.data.id)).status, 'called');
+});
+
+test('status updates enforce assignment, authentication, and request validation', async () => {
+  const fixture = await createBookingFixture('queue-transition-access');
+  const other = await createBookingFixture('queue-transition-other');
+  const appointment = await createAppointment(fixture);
+  const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+  const id = checkedIn.body.data.id;
+  assert.equal((await changeStatus(id, 'called', other.clinicianToken)).status, 403);
+  assert.equal((await changeStatus(id, 'called', fixture.patientToken)).status, 403);
+  assert.equal((await request(app).patch(`/api/v1/queue/${id}/status`).send({ status: 'called' })).status, 401);
+  assert.equal((await changeStatus('bad-id', 'called', fixture.receptionistToken)).status, 400);
+  assert.equal((await changeStatus(new mongoose.Types.ObjectId(), 'called', fixture.receptionistToken)).status, 404);
+  for (const body of [{}, { status: 'invalid' }, { status: 'called', unknown: true }]) {
+    const response = await request(app).patch(`/api/v1/queue/${id}/status`)
+      .set('Authorization', `Bearer ${fixture.receptionistToken}`).send(body);
+    assert.equal(response.status, 422);
+  }
+  assert.equal((await Queue.findById(id)).status, 'waiting');
 });

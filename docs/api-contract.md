@@ -232,7 +232,7 @@ all entries for that date are returned, including `completed` and `skipped`.
 Clinicians are always scoped to their own profile, ignoring any supplied
 `clinicianId`; no linked profile returns an empty list. Receptionists may filter
 by clinician. Results are ordered by `checkedInAt` ascending and include `meta`.
-Queue listing and check-in responses include `patient: { id, fullName }` and
+Queue listing, check-in, and status responses include `patient: { id, fullName }` and
 `clinician: { id, fullName, specialty, department }` summaries, or `null` if
 the related profile no longer exists. Emails and appointment notes are excluded.
 
@@ -388,11 +388,15 @@ the related profile no longer exists. Emails and appointment notes are excluded.
 | --- | --- | --- | --- |
 | `POST` | `/queue/check-in` | `receptionist` | Check in a `booked` appointment, update appointment status to `checked_in`, and issue a queue ticket. |
 | `GET` | `/queue` | `receptionist`, `clinician` | List active queue entries. Query params: `date` (`YYYY-MM-DD`), `clinicianId`, `status`, `page`, `limit`. Clinicians are scoped to their own queue server-side. Returns `Queue[]` + `meta`; queue items include optional lightweight `patient: { id, fullName }` and `clinician: { id, fullName, specialty, department }` summaries alongside the existing fields. |
-| `PATCH` | `/queue/:id/status` | `receptionist`, `clinician` (assigned) | Advance queue status. Allowed transitions: `waiting -> called -> in_consultation -> completed`, and `waiting \| called \| in_consultation -> skipped`. Marking `completed` also updates the linked `Appointment.status` to `completed`. |
+| `PATCH` | `/queue/:id/status` | `receptionist`, `clinician` (assigned) | Advance queue status with strict body `{ "status": "called" }`. Allowed transitions: `waiting -> called -> in_consultation -> completed`, and `waiting \| called \| in_consultation -> skipped`. Marking `completed` also updates the linked `Appointment.status` to `completed`. |
 
 **Queue implementation rules:**
 - `queueDate` (`"YYYY-MM-DD"`) is derived using the fixed clinic offset `CLINIC_UTC_OFFSET_MINUTES`.
 - Ticket numbers (e.g., `"A-001"`, unique per `{ queueDate, ticketNumber }`) must be generated in a concurrency-safe manner (e.g., atomic counter or retry on duplicate key).
+- Status changes are guarded by the ticket's current status within a transaction; invalid or concurrent conflicting moves return `409 INVALID_STATE_TRANSITION`.
+- Calling sets `calledAt`; completion sets `completedAt`. Every status change sets `handledBy` to the authenticated staff user.
+- Completing a ticket atomically completes its `checked_in` appointment and appends appointment history. If that appointment is no longer `checked_in`, the ticket update rolls back. The used slot remains `booked`.
+- `completed` and `skipped` tickets are final. Skipping a ticket leaves its appointment `checked_in`; it cannot be checked in again and staff may cancel it separately.
 - Cancelling a `checked_in` appointment transitions its linked `Queue` ticket to `skipped` in the same transaction.
 
 #### Sample Request — `POST /api/v1/queue/check-in`

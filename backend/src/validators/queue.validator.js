@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { QUEUE_STATUSES } from '../models/Queue.js';
 
+export const queueStatusSchema = {
+  body: z.object({ status: z.enum(QUEUE_STATUSES) }).strict(),
+};
+
 export const queueListQuerySchema = z
   .object({
     date: z.iso.date().optional(),

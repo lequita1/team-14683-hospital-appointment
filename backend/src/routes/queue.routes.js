@@ -1,8 +1,13 @@
 import { Router } from 'express';
-import { checkIn, getQueue } from '../controllers/queue.controller.js';
+import { changeQueueStatus, checkIn, getQueue } from '../controllers/queue.controller.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { objectIdParam } from '../middleware/objectId.js';
 import { validate } from '../middleware/validate.js';
-import { checkInSchema, queueListQuerySchema } from '../validators/queue.validator.js';
+import {
+  checkInSchema,
+  queueListQuerySchema,
+  queueStatusSchema,
+} from '../validators/queue.validator.js';
 
 const router = Router();
 
@@ -20,6 +25,15 @@ router.post(
   requireRole('receptionist'),
   validate(checkInSchema),
   checkIn
+);
+
+router.patch(
+  '/:id/status',
+  requireAuth,
+  requireRole('receptionist', 'clinician'),
+  objectIdParam('id'),
+  validate(queueStatusSchema),
+  changeQueueStatus
 );
 
 export default router;

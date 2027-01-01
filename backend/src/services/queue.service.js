@@ -8,6 +8,92 @@ import { AppError } from '../utils/apiResponse.js';
 import { toClinicDateKey } from '../utils/clinicTime.js';
 import { runInTransaction } from '../utils/transaction.js';
 
+const NEXT_QUEUE_STATUSES = {
+  waiting: ['called', 'skipped'],
+  called: ['in_consultation', 'skipped'],
+  in_consultation: ['completed', 'skipped'],
+  completed: [],
+  skipped: [],
+};
+
+export async function updateQueueStatus({ queueId, status, user }) {
+  const entry = await Queue.findById(queueId).lean();
+  if (!entry) {
+    throw new AppError(404, 'NOT_FOUND', 'Queue ticket not found.');
+  }
+
+  if (user.role === 'clinician') {
+    const clinician = await Clinician.findOne({ userId: user.id })
+      .select('_id')
+      .lean();
+    if (!clinician || clinician._id.toString() !== entry.clinicianId.toString()) {
+      throw new AppError(403, 'FORBIDDEN', 'You are not assigned to this queue ticket.');
+    }
+  } else if (user.role !== 'receptionist') {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have permission to update the queue.');
+  }
+
+  if (!NEXT_QUEUE_STATUSES[entry.status].includes(status)) {
+    throw new AppError(
+      409,
+      'INVALID_STATE_TRANSITION',
+      'The requested queue status transition is not allowed.'
+    );
+  }
+
+  const updated = await runInTransaction(async (session) => {
+    const now = new Date();
+    const changes = { status, handledBy: user.id };
+    if (status === 'called') {
+      changes.calledAt = now;
+    } else if (status === 'completed') {
+      changes.completedAt = now;
+    }
+
+    const ticket = await Queue.findOneAndUpdate(
+      { _id: entry._id, status: entry.status },
+      { $set: changes },
+      { returnDocument: 'after', session }
+    );
+    if (!ticket) {
+      throw new AppError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'The queue ticket changed before it could be updated.'
+      );
+    }
+
+    if (status === 'completed') {
+      const appointment = await Appointment.findOneAndUpdate(
+        { _id: entry.appointmentId, status: 'checked_in' },
+        {
+          $set: { status: 'completed' },
+          $push: {
+            statusHistory: {
+              status: 'completed',
+              changedBy: user.id,
+              changedAt: now,
+            },
+          },
+        },
+        { returnDocument: 'after', session }
+      );
+      if (!appointment) {
+        throw new AppError(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Only checked-in appointments can be completed.'
+        );
+      }
+    }
+
+    return ticket;
+  });
+
+  const [entryWithSummaries] = await attachQueueSummaries([updated.toObject()]);
+  return entryWithSummaries;
+}
+
 export async function attachQueueSummaries(entries) {
   if (entries.length === 0) {
     return [];
