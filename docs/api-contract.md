@@ -212,6 +212,30 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 - **Unique compound index:** `{ queueDate: 1, ticketNumber: 1 }`.
 - Live board query: `{ clinicianId: 1, queueDate: 1, status: 1, checkedInAt: 1 }`.
 
+An internal `QueueCounter` collection stores `{ _id: "YYYY-MM-DD", seq: Number }`
+for each clinic-local date. The date key is unique via MongoDB's `_id` index;
+`seq` starts at zero and is a non-negative integer. Check-in will increment it
+transactionally to allocate one clinic-wide `A-` ticket series per day.
+Clinic-local dates use the fixed `CLINIC_UTC_OFFSET_MINUTES` offset.
+
+Check-in is receptionist-only and accepts the strict body `{ "appointmentId": "..." }`.
+Only `booked` appointments on today's clinic-local date can be checked in.
+An existing ticket returns `409 DUPLICATE_ENTRY`; invalid state or another
+appointment date returns `409 INVALID_STATE_TRANSITION`. The appointment update,
+daily counter increment, and ticket insert run in one transaction, returning
+`201` with message `Patient checked in and added to queue.` on success.
+
+`GET /queue` permits receptionists and clinicians. Its strict query accepts
+`date` (`YYYY-MM-DD`, default clinic-local today), `clinicianId`, `status`,
+`page` (default 1), and `limit` (default 20, maximum 100). Without `status`,
+all entries for that date are returned, including `completed` and `skipped`.
+Clinicians are always scoped to their own profile, ignoring any supplied
+`clinicianId`; no linked profile returns an empty list. Receptionists may filter
+by clinician. Results are ordered by `checkedInAt` ascending and include `meta`.
+Queue listing, check-in, and status responses include `patient: { id, fullName }` and
+`clinician: { id, fullName, specialty, department }` summaries, or `null` if
+the related profile no longer exists. Emails and appointment notes are excluded.
+
 #### 3.6.1 `Reminder` (Core 05 Delivery Log Collection)
 
 | Field | Type | Constraints / Notes |
@@ -364,12 +388,18 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | --- | --- | --- | --- |
 | `POST` | `/queue/check-in` | `receptionist` | Check in a `booked` appointment, update appointment status to `checked_in`, and issue a queue ticket. |
 | `GET` | `/queue` | `receptionist`, `clinician` | List active queue entries. Query params: `date` (`YYYY-MM-DD`), `clinicianId`, `status`, `page`, `limit`. Clinicians are scoped to their own queue server-side. Returns `Queue[]` + `meta`; queue items include optional lightweight `patient: { id, fullName }` and `clinician: { id, fullName, specialty, department }` summaries alongside the existing fields. |
-| `PATCH` | `/queue/:id/status` | `receptionist`, `clinician` (assigned) | Advance queue status. Allowed transitions: `waiting -> called -> in_consultation -> completed`, and `waiting \| called \| in_consultation -> skipped`. Marking `completed` also updates the linked `Appointment.status` to `completed`. |
+| `PATCH` | `/queue/:id/status` | `receptionist`, `clinician` (assigned) | Advance queue status with strict body `{ "status": "called" }`. Allowed transitions: `waiting -> called -> in_consultation -> completed`, and `waiting \| called \| in_consultation -> skipped`. Marking `completed` also updates the linked `Appointment.status` to `completed`. |
 
 **Queue implementation rules:**
 - `queueDate` (`"YYYY-MM-DD"`) is derived using the fixed clinic offset `CLINIC_UTC_OFFSET_MINUTES`.
 - Ticket numbers (e.g., `"A-001"`, unique per `{ queueDate, ticketNumber }`) must be generated in a concurrency-safe manner (e.g., atomic counter or retry on duplicate key).
+- Status changes are guarded by the ticket's current status within a transaction; invalid or concurrent conflicting moves return `409 INVALID_STATE_TRANSITION`.
+- Calling sets `calledAt`; completion sets `completedAt`. Every status change sets `handledBy` to the authenticated staff user.
+- Completing a ticket atomically completes its `checked_in` appointment and appends appointment history. If that appointment is no longer `checked_in`, the ticket update rolls back. The used slot remains `booked`.
+- `completed` and `skipped` tickets are final. Skipping a ticket leaves its appointment `checked_in`; it cannot be checked in again and staff may cancel it separately.
 - Cancelling a `checked_in` appointment transitions its linked `Queue` ticket to `skipped` in the same transaction.
+- Every appointment cancellation also changes its `pending` and `failed` `Reminder` records to `cancelled` in that transaction. `sent` records remain unchanged. Missing or already-skipped tickets and absent reminders do not prevent cancellation.
+- For compatibility, cancellation sets an existing embedded `reminder.status` to `cancelled`, even when a corresponding delivery record remains `sent`. If the embedded reminder is absent, cancellation leaves it absent.
 
 #### Sample Request — `POST /api/v1/queue/check-in`
 

@@ -1,3 +1,38 @@
+export function serializeQueueEntry(entry) {
+  const serialized = {
+    id: entry._id.toString(),
+    appointmentId: entry.appointmentId.toString(),
+    clinicianId: entry.clinicianId.toString(),
+    queueDate: entry.queueDate,
+    ticketNumber: entry.ticketNumber,
+    status: entry.status,
+    checkedInAt: entry.checkedInAt.toISOString(),
+    calledAt: entry.calledAt ? entry.calledAt.toISOString() : null,
+    completedAt: entry.completedAt ? entry.completedAt.toISOString() : null,
+    handledBy: entry.handledBy.toString(),
+    createdAt: entry.createdAt.toISOString(),
+    updatedAt: entry.updatedAt.toISOString(),
+  };
+
+  if (Object.hasOwn(entry, 'patient')) {
+    serialized.patient = entry.patient
+      ? { id: entry.patient._id.toString(), fullName: entry.patient.fullName }
+      : null;
+  }
+  if (Object.hasOwn(entry, 'clinician')) {
+    serialized.clinician = entry.clinician
+      ? {
+          id: entry.clinician._id.toString(),
+          fullName: entry.clinician.fullName,
+          specialty: entry.clinician.specialty,
+          department: entry.clinician.department,
+        }
+      : null;
+  }
+
+  return serialized;
+}
+
 export function serializeClinician(clinician) {
   const serialized = {
     id: clinician._id.toString(),

@@ -8,6 +8,9 @@ import { Patient } from '../../src/models/Patient.js';
 import { Schedule } from '../../src/models/Schedule.js';
 import { Slot } from '../../src/models/Slot.js';
 import { User } from '../../src/models/User.js';
+import { Queue } from '../../src/models/Queue.js';
+import { QueueCounter } from '../../src/models/QueueCounter.js';
+import { Reminder } from '../../src/models/Reminder.js';
 
 const TEST_JWT_SECRET = 'integration-test-secret-at-least-32-chars';
 
@@ -33,6 +36,9 @@ export async function setupTestDatabase() {
     Schedule.init(),
     Slot.init(),
     Appointment.init(),
+    Queue.init(),
+    QueueCounter.init(),
+    Reminder.init(),
   ]);
 
   ({ default: app } = await import('../../src/app.js'));
@@ -52,7 +58,7 @@ export async function teardownTestDatabase() {
 
 export async function resetDatabase() {
   await Promise.all(
-    [Appointment, Slot, Schedule, Patient, Clinician, User].map((model) =>
+    [Queue, QueueCounter, Reminder, Appointment, Slot, Schedule, Patient, Clinician, User].map((model) =>
       model.deleteMany({})
     )
   );
