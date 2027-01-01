@@ -225,6 +225,17 @@ appointment date returns `409 INVALID_STATE_TRANSITION`. The appointment update,
 daily counter increment, and ticket insert run in one transaction, returning
 `201` with message `Patient checked in and added to queue.` on success.
 
+`GET /queue` permits receptionists and clinicians. Its strict query accepts
+`date` (`YYYY-MM-DD`, default clinic-local today), `clinicianId`, `status`,
+`page` (default 1), and `limit` (default 20, maximum 100). Without `status`,
+all entries for that date are returned, including `completed` and `skipped`.
+Clinicians are always scoped to their own profile, ignoring any supplied
+`clinicianId`; no linked profile returns an empty list. Receptionists may filter
+by clinician. Results are ordered by `checkedInAt` ascending and include `meta`.
+Queue listing and check-in responses include `patient: { id, fullName }` and
+`clinician: { id, fullName, specialty, department }` summaries, or `null` if
+the related profile no longer exists. Emails and appointment notes are excluded.
+
 #### 3.6.1 `Reminder` (Core 05 Delivery Log Collection)
 
 | Field | Type | Constraints / Notes |

@@ -7,9 +7,11 @@ import { Queue } from '../src/models/Queue.js';
 import { QueueCounter } from '../src/models/QueueCounter.js';
 import {
   createBookingFixture,
+  createUser,
   resetDatabase,
   setupTestDatabase,
   teardownTestDatabase,
+  tokenFor,
 } from './helpers/setup.js';
 
 let app;
@@ -52,6 +54,16 @@ test('check-in creates a ticket, updates history, and rejects a repeat', async (
   assert.equal(response.body.data.status, 'waiting');
   assert.equal(response.body.data.appointmentId, appointment._id.toString());
   assert.equal(response.body.data.handledBy, fixture.receptionistUser._id.toString());
+  assert.deepEqual(response.body.data.patient, {
+    id: fixture.patient._id.toString(),
+    fullName: fixture.patient.fullName,
+  });
+  assert.deepEqual(response.body.data.clinician, {
+    id: fixture.clinician._id.toString(),
+    fullName: fixture.clinician.fullName,
+    specialty: fixture.clinician.specialty,
+    department: fixture.clinician.department,
+  });
   const stored = await Appointment.findById(appointment._id);
   assert.equal(stored.status, 'checked_in');
   assert.equal(stored.statusHistory.at(-1).status, 'checked_in');
@@ -160,4 +172,106 @@ test('ticket insert failure rolls back the appointment and counter increment', a
   assert.equal(stored.statusHistory.length, 1);
   assert.equal((await QueueCounter.findOne()).seq, 0);
   assert.equal(await Queue.countDocuments(), 0);
+});
+
+test('queue listing defaults to today, includes final statuses, and paginates chronologically', async () => {
+  const fixture = await createBookingFixture('queue-list');
+  const appointments = await Promise.all(
+    Array.from({ length: 3 }, () => createAppointment(fixture))
+  );
+  const results = [];
+  for (const appointment of appointments) {
+    const response = await checkIn(appointment._id, fixture.receptionistToken);
+    assert.equal(response.status, 201);
+    results.push(response.body.data);
+  }
+  const baseTime = Date.now() - 10_000;
+  await Promise.all(results.map((entry, index) =>
+    Queue.updateOne(
+      { _id: entry.id },
+      { $set: {
+        checkedInAt: new Date(baseTime + index * 1000),
+        status: ['completed', 'skipped', 'waiting'][index],
+      } }
+    )
+  ));
+  const oldDate = new Date(`${results[0].queueDate}T00:00:00Z`);
+  oldDate.setUTCDate(oldDate.getUTCDate() - 1);
+  await Queue.create({
+    appointmentId: new mongoose.Types.ObjectId(),
+    clinicianId: fixture.clinician._id,
+    queueDate: oldDate.toISOString().slice(0, 10),
+    ticketNumber: 'A-001',
+    checkedInAt: oldDate,
+    handledBy: fixture.receptionistUser._id,
+  });
+
+  const page = await request(app).get('/api/v1/queue')
+    .set('Authorization', `Bearer ${fixture.receptionistToken}`)
+    .query({ page: 2, limit: 1 });
+  assert.equal(page.status, 200);
+  assert.equal(page.body.data[0].id, results[1].id);
+  assert.equal(page.body.data[0].status, 'skipped');
+  assert.deepEqual(page.body.meta, { page: 2, limit: 1, total: 3, totalPages: 3 });
+  assert.deepEqual(page.body.data[0].patient, results[1].patient);
+  assert.deepEqual(page.body.data[0].clinician, results[1].clinician);
+  assert.equal('email' in page.body.data[0].patient, false);
+  assert.equal('notes' in page.body.data[0], false);
+
+  const filtered = await request(app).get('/api/v1/queue')
+    .set('Authorization', `Bearer ${fixture.receptionistToken}`)
+    .query({ date: results[0].queueDate, status: 'completed', clinicianId: fixture.clinician._id.toString() });
+  assert.equal(filtered.status, 200);
+  assert.deepEqual(filtered.body.data.map((entry) => entry.id), [results[0].id]);
+  assert.equal(filtered.body.meta.total, 1);
+
+  const old = await request(app).get('/api/v1/queue')
+    .set('Authorization', `Bearer ${fixture.receptionistToken}`)
+    .query({ date: oldDate.toISOString().slice(0, 10) });
+  assert.equal(old.status, 200);
+  assert.equal(old.body.meta.total, 1);
+});
+
+test('clinician listing ignores supplied clinician IDs and returns empty without a profile', async () => {
+  const first = await createBookingFixture('queue-scope-first');
+  const second = await createBookingFixture('queue-scope-second');
+  for (const fixture of [first, second]) {
+    const appointment = await createAppointment(fixture);
+    assert.equal((await checkIn(appointment._id, fixture.receptionistToken)).status, 201);
+  }
+  for (const clinicianId of [second.clinician._id.toString(), 'invalid']) {
+    const response = await request(app).get('/api/v1/queue')
+      .set('Authorization', `Bearer ${first.clinicianToken}`)
+      .query({ clinicianId });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.meta.total, 1);
+    assert.equal(response.body.data[0].clinicianId, first.clinician._id.toString());
+  }
+  const unprofiled = await createUser({ suffix: 'queue-no-profile', role: 'clinician' });
+  const empty = await request(app).get('/api/v1/queue')
+    .set('Authorization', `Bearer ${tokenFor(unprofiled)}`);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(empty.body.data, []);
+  assert.deepEqual(empty.body.meta, { page: 1, limit: 20, total: 0, totalPages: 0 });
+});
+
+test('queue listing rejects unauthorized callers and invalid query parameters', async () => {
+  const fixture = await createBookingFixture('queue-list-invalid');
+  assert.equal((await request(app).get('/api/v1/queue')).status, 401);
+  assert.equal((await request(app).get('/api/v1/queue')
+    .set('Authorization', `Bearer ${fixture.patientToken}`)).status, 403);
+  for (const query of [
+    { date: '2027-02-30' }, { status: 'invalid' }, { page: 0 },
+    { limit: 101 }, { unknown: 'value' }, { page: '1.5' },
+  ]) {
+    const response = await request(app).get('/api/v1/queue')
+      .set('Authorization', `Bearer ${fixture.receptionistToken}`).query(query);
+    assert.equal(response.status, 422);
+    assert.ok(response.body.error.details.length > 0);
+  }
+  const invalidId = await request(app).get('/api/v1/queue')
+    .set('Authorization', `Bearer ${fixture.receptionistToken}`)
+    .query({ clinicianId: 'invalid' });
+  assert.equal(invalidId.status, 400);
+  assert.equal(invalidId.body.error.code, 'INVALID_ID');
 });

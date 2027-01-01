@@ -1,5 +1,5 @@
 export function serializeQueueEntry(entry) {
-  return {
+  const serialized = {
     id: entry._id.toString(),
     appointmentId: entry.appointmentId.toString(),
     clinicianId: entry.clinicianId.toString(),
@@ -13,6 +13,24 @@ export function serializeQueueEntry(entry) {
     createdAt: entry.createdAt.toISOString(),
     updatedAt: entry.updatedAt.toISOString(),
   };
+
+  if (Object.hasOwn(entry, 'patient')) {
+    serialized.patient = entry.patient
+      ? { id: entry.patient._id.toString(), fullName: entry.patient.fullName }
+      : null;
+  }
+  if (Object.hasOwn(entry, 'clinician')) {
+    serialized.clinician = entry.clinician
+      ? {
+          id: entry.clinician._id.toString(),
+          fullName: entry.clinician.fullName,
+          specialty: entry.clinician.specialty,
+          department: entry.clinician.department,
+        }
+      : null;
+  }
+
+  return serialized;
 }
 
 export function serializeClinician(clinician) {
