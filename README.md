@@ -153,6 +153,7 @@ All feature work happens on dedicated branches created from `dev`. **All Pull Re
    ```bash
    cd backend && npm install && npm run dev
    ```
+   To create fictional demo accounts, weekday schedules, and availability first, set a non-placeholder `SEED_DEFAULT_PASSWORD` in `backend/.env` and run `npm run seed` from the `backend` directory. The same configured password is used for all seeded accounts; the seed command refuses to run in production.
 5. **Install dependencies and run the frontend app** (in a separate terminal, default `http://localhost:3000`)
    ```bash
    cd frontend && npm install && npm run dev

@@ -112,7 +112,7 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | `fullName` | String | Required, trimmed, fictional test name |
 | `email` | String | Required, unique, lowercase |
 | `phone` | String | Optional, fictional test format |
-| `dateOfBirth` | Date | Required (ISO date) |
+| `dateOfBirth` | Date | Optional (ISO date); registration does not collect it, so do not invent a value |
 | `isFictionalData` | Boolean | Required, default `true` (guardrail for demo/seed records) |
 | `createdAt` / `updatedAt` | Date | Mongoose timestamps |
 
@@ -176,6 +176,7 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | `patientId` | ObjectId (ref `Patient`) | Required |
 | `clinicianId` | ObjectId (ref `Clinician`) | Required |
 | `slotId` | ObjectId (ref `Slot`) | Required |
+| `startAt` / `endAt` | Date | Required UTC snapshot of the booked slot; update both when rescheduling |
 | `reasonForVisit` | String | Optional, brief administrative reason (no diagnostic data) |
 | `status` | String (enum) | `"booked" \| "checked_in" \| "completed" \| "cancelled" \| "rescheduled" \| "no_show"`, default `"booked"` |
 | `statusHistory` | Array\<Subdoc\> | Required; entries: `{ status, changedBy: ObjectId(User), reason?: String, changedAt: Date }` |
@@ -223,7 +224,16 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
      2. Set `Appointment.status = "cancelled"` and append a `statusHistory` entry.
      3. Atomically release the slot: `Slot.findOneAndUpdate({ _id: appointment.slotId, activeAppointmentId: appointment._id }, { $set: { status: "available", activeAppointmentId: null }, $inc: { version: 1 } }, { session })`.
 3. **Reschedule (`PATCH /appointments/:id/reschedule`)**
-   - Inside a single transaction: atomically claim the new slot (returning `409` if unavailable), release the old slot back to `"available"`, mark the old appointment `"rescheduled"` (or update with audit trail in `statusHistory`), and create/link the active appointment on the new slot.
+   - Inside a single transaction: atomically claim the new slot (returning `409` if unavailable), update the existing appointment's `slotId`, `startAt`, `endAt`, and reminder, append `rescheduled` then `booked` history entries, and release the old slot back to `"available"`.
+   - The appointment ID remains unchanged. The target slot must belong to the same clinician; selecting another clinician's slot returns `422`.
+
+#### Booking defaults and implementation policy
+
+- A missing `Patient` profile is created from the authenticated `User` on the first booking. `dateOfBirth` remains omitted rather than using an invented value.
+- Appointment `startAt` and `endAt` are snapshots of the claimed slot and are refreshed during rescheduling.
+- Clinic-local schedule times use the fixed integer `CLINIC_UTC_OFFSET_MINUTES` offset (default `480`). This configuration does not apply daylight-saving transitions.
+- Patients may cancel only `booked` appointments. Receptionists and the assigned clinician may cancel `booked` or `checked_in` appointments. If a checked-in appointment has a queue entry, the queue implementation is responsible for marking that ticket `skipped` in the same coordinated transition.
+- All booking, cancellation, and rescheduling writes require a MongoDB replica set because the services use multi-document transactions.
 
 ---
 
@@ -317,7 +327,7 @@ The 6 core domain entities below live in MongoDB. *(An internal `User` collectio
 | Method | Path | Access | Description |
 | --- | --- | --- | --- |
 | `PATCH` | `/appointments/:id/reschedule` | `patient` (own), `receptionist` | Move appointment atomically to `newSlotId` and release the previous slot back to `available`. Body: `{ "newSlotId": "...", "reason": "..." }`. |
-| `PATCH` | `/appointments/:id/cancel` | `patient` (own), `receptionist`, `clinician` (assigned) | Cancel appointment, append to `statusHistory`, and atomically release the slot back to `available`. Body: `{ "reason": "..." }`. |
+| `PATCH` | `/appointments/:id/cancel` | `patient` (own), `receptionist`, `clinician` (assigned) | Cancel appointment, append to `statusHistory`, and atomically release the slot back to `available`. Patients may cancel `booked`; receptionist and assigned clinician may cancel `booked` or `checked_in`. Body: `{ "reason": "..." }`. |
 
 ### 4.5 Core 04 — Reception Queue & Check-in
 

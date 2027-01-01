@@ -5,6 +5,8 @@ import { getCorsOrigins } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import authRoutes from './routes/auth.routes.js';
 import healthRoutes from './routes/health.routes.js';
+import appointmentRoutes from './routes/appointment.routes.js';
+import slotRoutes from './routes/slot.routes.js';
 
 const app = express();
 
@@ -34,6 +36,8 @@ app.use(express.json({ limit: '100kb' }));
 // API v1 routes
 app.use('/api/v1/health', healthRoutes);
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/clinicians', slotRoutes);
+app.use('/api/v1/appointments', appointmentRoutes);
 
 // 404 & centralized error handler
 app.use(notFoundHandler);

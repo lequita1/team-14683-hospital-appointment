@@ -1,0 +1,74 @@
+export function serializeSlot(slot, { includeActiveAppointmentId = false } = {}) {
+  const serialized = {
+    id: slot._id.toString(),
+    clinicianId: slot.clinicianId.toString(),
+    scheduleId: slot.scheduleId.toString(),
+    startAt: slot.startAt.toISOString(),
+    endAt: slot.endAt.toISOString(),
+    status: slot.status,
+  };
+
+  if (includeActiveAppointmentId) {
+    serialized.activeAppointmentId = slot.activeAppointmentId
+      ? slot.activeAppointmentId.toString()
+      : null;
+  }
+
+  return serialized;
+}
+
+export function serializeAppointment(appointment) {
+  const serialized = {
+    id: appointment._id.toString(),
+    patientId: appointment.patientId.toString(),
+    clinicianId: appointment.clinicianId.toString(),
+    slotId: appointment.slotId.toString(),
+    startAt: appointment.startAt.toISOString(),
+    endAt: appointment.endAt.toISOString(),
+    status: appointment.status,
+    statusHistory: appointment.statusHistory.map((entry) => {
+      const serializedEntry = {
+        status: entry.status,
+        changedBy: entry.changedBy.toString(),
+        changedAt: entry.changedAt.toISOString(),
+      };
+
+      if (entry.reason !== undefined) {
+        serializedEntry.reason = entry.reason;
+      }
+
+      return serializedEntry;
+    }),
+    createdAt: appointment.createdAt.toISOString(),
+    updatedAt: appointment.updatedAt.toISOString(),
+  };
+
+  if (appointment.reasonForVisit !== undefined) {
+    serialized.reasonForVisit = appointment.reasonForVisit;
+  }
+
+  if (appointment.reminder) {
+    serialized.reminder = {
+      channel: appointment.reminder.channel,
+      scheduledFor: appointment.reminder.scheduledFor.toISOString(),
+      status: appointment.reminder.status,
+    };
+
+    if (appointment.reminder.sentAt !== undefined) {
+      serialized.reminder.sentAt = appointment.reminder.sentAt.toISOString();
+    }
+  }
+
+  if (Object.hasOwn(appointment, 'clinician')) {
+    serialized.clinician = appointment.clinician
+      ? {
+          id: appointment.clinician._id.toString(),
+          fullName: appointment.clinician.fullName,
+          specialty: appointment.clinician.specialty,
+          department: appointment.clinician.department,
+        }
+      : null;
+  }
+
+  return serialized;
+}

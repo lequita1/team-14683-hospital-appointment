@@ -16,6 +16,8 @@ export const env = {
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '1d',
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:3000',
   REMINDER_PROVIDER_MODE: process.env.REMINDER_PROVIDER_MODE || 'sandbox',
+  CLINIC_UTC_OFFSET_MINUTES: Number(process.env.CLINIC_UTC_OFFSET_MINUTES || '480'),
+  SEED_DEFAULT_PASSWORD: process.env.SEED_DEFAULT_PASSWORD || '',
 };
 
 /**
@@ -36,6 +38,16 @@ export function validateEnv() {
   if (!Number.isInteger(env.PORT) || env.PORT <= 0 || env.PORT > 65535) {
     throw new Error(
       `Invalid PORT value "${process.env.PORT}". Provide an integer between 1 and 65535.`
+    );
+  }
+
+  if (
+    !Number.isInteger(env.CLINIC_UTC_OFFSET_MINUTES) ||
+    env.CLINIC_UTC_OFFSET_MINUTES < -720 ||
+    env.CLINIC_UTC_OFFSET_MINUTES > 840
+  ) {
+    throw new Error(
+      'CLINIC_UTC_OFFSET_MINUTES must be an integer between -720 and 840.'
     );
   }
 
