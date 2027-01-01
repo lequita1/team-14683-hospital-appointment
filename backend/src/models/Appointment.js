@@ -82,8 +82,7 @@ const noteSchema = new mongoose.Schema(
       type: Date,
       required: true,
     },
-  },
-  { _id: false }
+  }
 );
 
 const appointmentSchema = new mongoose.Schema(
