@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/Input';
 import { useAuth } from '@/hooks/useAuth';
 import { ApiClientError, isMockFallbackEnabled } from '@/lib/api';
 import {
+  getRoleHomePath,
   getSafeRedirectPath,
   validateLoginForm,
   type FieldErrors,
@@ -18,7 +19,7 @@ import {
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login, isAuthenticated, isLoading: authLoading, enterDemoSession } = useAuth();
+  const { user, login, isAuthenticated, isLoading: authLoading, enterDemoSession } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -26,7 +27,8 @@ function LoginFormContent() {
   const [formError, setFormError] = useState<{ code?: string; message: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const nextPath = getSafeRedirectPath(searchParams.get('next'));
+  const rawNextParam = searchParams.get('next');
+  const nextPath = getSafeRedirectPath(rawNextParam, getRoleHomePath(user?.role));
 
   useEffect(() => {
     if (!authLoading && isAuthenticated) {
@@ -46,8 +48,12 @@ function LoginFormContent() {
 
     setSubmitting(true);
     try {
-      await login({ email, password });
-      router.push(nextPath);
+      const signedInUser = await login({ email, password });
+      const destination = getSafeRedirectPath(
+        rawNextParam,
+        getRoleHomePath(signedInUser.role)
+      );
+      router.push(destination);
     } catch (err) {
       if (err instanceof ApiClientError) {
         if (err.details && err.details.length > 0) {

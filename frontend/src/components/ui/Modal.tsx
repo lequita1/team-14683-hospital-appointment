@@ -11,6 +11,7 @@ export interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   disableClose?: boolean;
+  size?: 'md' | 'lg';
 }
 
 export function Modal({
@@ -21,6 +22,7 @@ export function Modal({
   children,
   footer,
   disableClose = false,
+  size = 'md',
 }: ModalProps) {
   const titleId = useId();
   const descId = useId();
@@ -76,9 +78,11 @@ export function Modal({
 
   if (!isOpen) return null;
 
+  const widthClass = size === 'lg' ? 'max-w-2xl' : 'max-w-lg';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#17324d]/45 p-4 backdrop-blur-[2px] transition-opacity"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !disableClose) {
           onClose();
@@ -92,15 +96,15 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl focus-visible:outline-3 focus-visible:outline-blue-700 focus-visible:outline-offset-2"
+        className={`animate-modal-in max-h-[90vh] w-full ${widthClass} overflow-y-auto rounded-[20px] border border-[#dce8f0] bg-white p-6 shadow-2xl focus-visible:outline-3 focus-visible:outline-blue-700 focus-visible:outline-offset-2`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#e8f1f6] pb-4">
           <div>
-            <h2 id={titleId} className="text-lg font-semibold text-slate-900">
+            <h2 id={titleId} className="text-lg font-semibold text-[#17324d]">
               {title}
             </h2>
             {description && (
-              <p id={descId} className="mt-1 text-sm text-slate-600">
+              <p id={descId} className="mt-1 text-sm text-[#526476]">
                 {description}
               </p>
             )}
@@ -120,7 +124,7 @@ export function Modal({
         <div className="py-4">{children}</div>
 
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-4">
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#e8f1f6] pt-4">
             {footer}
           </div>
         )}

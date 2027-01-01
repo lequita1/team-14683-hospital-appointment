@@ -2,13 +2,24 @@ import { ApiClientError } from '@/lib/api';
 import type {
   ApiMeta,
   Appointment,
+  AppointmentNote,
   AppointmentQueryParams,
   BookAppointmentRequest,
   CancelAppointmentRequest,
   Clinician,
   ClinicianQueryParams,
+  CreateNoteRequest,
+  CreateReminderRequest,
+  PatientQueryParams,
+  PatientSummary,
+  QueueEntry,
+  QueueQueryParams,
+  QueueStatus,
+  ReminderRecord,
   RescheduleAppointmentRequest,
   Slot,
+  UpdateReminderRequest,
+  UserRole,
 } from '@/types/api';
 
 /**
@@ -194,12 +205,134 @@ function createInitialMockAppointments(slots: Slot[]): Appointment[] {
   ];
 }
 
+export const MOCK_PATIENTS: PatientSummary[] = [
+  {
+    id: '678791a2c4b8e10012ab0001',
+    fullName: 'Jordan Rivera',
+    email: 'jordan.rivera@example.test',
+    phone: '+1-555-0142',
+  },
+  {
+    id: '678791a2c4b8e10012ab0002',
+    fullName: 'Maya Lin',
+    email: 'maya.lin@example.test',
+    phone: '+1-555-0188',
+  },
+  {
+    id: '678791a2c4b8e10012ab0003',
+    fullName: 'Owen Carter',
+    email: 'owen.carter@example.test',
+    phone: '+1-555-0164',
+  },
+  {
+    id: '678791a2c4b8e10012ab0004',
+    fullName: 'Sofia Patel',
+    email: 'sofia.patel@example.test',
+    phone: '+1-555-0191',
+  },
+];
+
 let mockSlots: Slot[] = createInitialMockSlots();
 let mockAppointments: Appointment[] = createInitialMockAppointments(mockSlots);
+
+function todayDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function createInitialMockQueue(): QueueEntry[] {
+  const nowIso = new Date().toISOString();
+  return [
+    {
+      id: '678791a2c4b8e10012ae0001',
+      appointmentId: '678791a2c4b8e10012ab3333',
+      clinicianId: MOCK_CLINICIANS[0].id,
+      queueDate: todayDateKey(),
+      ticketNumber: 'A-001',
+      status: 'waiting',
+      checkedInAt: nowIso,
+      calledAt: null,
+      completedAt: null,
+      handledBy: '678791a2c4b8e10012ab0050',
+      patient: { id: MOCK_PATIENTS[0].id, fullName: MOCK_PATIENTS[0].fullName },
+      clinician: {
+        id: MOCK_CLINICIANS[0].id,
+        fullName: MOCK_CLINICIANS[0].fullName,
+        specialty: MOCK_CLINICIANS[0].specialty,
+        department: MOCK_CLINICIANS[0].department,
+      },
+    },
+  ];
+}
+
+function createInitialMockReminders(): ReminderRecord[] {
+  const nowIso = new Date().toISOString();
+  const tomorrowIso = new Date(Date.now() + 86_400_000).toISOString();
+  return [
+    {
+      id: '678791a2c4b8e10012af0001',
+      appointmentId: '678791a2c4b8e10012ab3333',
+      channel: 'in_app',
+      scheduledFor: tomorrowIso,
+      status: 'pending',
+      sentAt: null,
+      attemptCount: 0,
+      mode: 'sandbox',
+      note: '24h pre-visit arrival reminder',
+      createdBy: '678791a2c4b8e10012ab0050',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    {
+      id: '678791a2c4b8e10012af0002',
+      appointmentId: '678791a2c4b8e10012ab3334',
+      channel: 'email',
+      scheduledFor: nowIso,
+      status: 'sent',
+      sentAt: nowIso,
+      attemptCount: 1,
+      mode: 'sandbox',
+      note: 'Confirmation sent via sandbox',
+      createdBy: '678791a2c4b8e10012ab0050',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+  ];
+}
+
+function createInitialMockNotes(): Record<string, AppointmentNote[]> {
+  const nowIso = new Date().toISOString();
+  return {
+    '678791a2c4b8e10012ab3333': [
+      {
+        id: '678791a2c4b8e10012ab5555',
+        authorId: '678791a2c4b8e10012ab0050',
+        authorRole: 'receptionist',
+        visibility: 'staff_internal',
+        content: 'Patient requested confirmation of arrival window at reception.',
+        createdAt: nowIso,
+      },
+      {
+        id: '678791a2c4b8e10012ab5556',
+        authorId: '678791a2c4b8e10012ab1111',
+        authorRole: 'clinician',
+        visibility: 'clinician_only',
+        content: 'Follow-up scheduling preference noted for next month.',
+        createdAt: nowIso,
+      },
+    ],
+  };
+}
+
+let mockQueue: QueueEntry[] = createInitialMockQueue();
+let mockReminders: ReminderRecord[] = createInitialMockReminders();
+let mockNotesByAppointment: Record<string, AppointmentNote[]> = createInitialMockNotes();
 
 export function resetMockStore(): void {
   mockSlots = createInitialMockSlots();
   mockAppointments = createInitialMockAppointments(mockSlots);
+  mockQueue = createInitialMockQueue();
+  mockReminders = createInitialMockReminders();
+  mockNotesByAppointment = createInitialMockNotes();
 }
 
 export function getMockSpecialties(): string[] {
@@ -486,4 +619,341 @@ export function mockCancelAppointment(
 
   mockAppointments = mockAppointments.map((a) => (a.id === appointmentId ? updated : a));
   return updated;
+}
+
+export function getMockStaffAppointments(
+  params?: AppointmentQueryParams
+): { data: Appointment[]; meta: ApiMeta } {
+  const fromMs = params?.from ? new Date(params.from).getTime() : null;
+  const toMs = params?.to ? new Date(params.to).getTime() : null;
+
+  const enriched = mockAppointments.map((appt) => {
+    const patient = MOCK_PATIENTS.find((p) => p.id === appt.patientId) ?? null;
+    const clinician = MOCK_CLINICIANS.find((c) => c.id === appt.clinicianId) ?? null;
+    return {
+      ...appt,
+      patient: patient
+        ? { id: patient.id, fullName: patient.fullName, email: patient.email }
+        : appt.patient ?? null,
+      clinician: clinician
+        ? {
+            id: clinician.id,
+            fullName: clinician.fullName,
+            specialty: clinician.specialty,
+            department: clinician.department,
+          }
+        : appt.clinician ?? null,
+    };
+  });
+
+  const filtered = enriched
+    .filter((appt) => {
+      if (params?.status && appt.status !== params.status) return false;
+      if (params?.clinicianId && appt.clinicianId !== params.clinicianId) return false;
+      if (params?.patientId && appt.patientId !== params.patientId) return false;
+      const startMs = new Date(appt.startAt).getTime();
+      if (fromMs !== null && !Number.isNaN(fromMs) && startMs < fromMs) return false;
+      if (toMs !== null && !Number.isNaN(toMs) && startMs > toMs) return false;
+      return true;
+    })
+    .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime());
+
+  return paginateItems(filtered, params?.page, params?.limit);
+}
+
+export function getMockPatients(
+  params?: PatientQueryParams
+): { data: PatientSummary[]; meta: ApiMeta } {
+  const search = params?.search?.trim().toLowerCase() ?? '';
+  const filtered = MOCK_PATIENTS.filter((p) => {
+    if (!search) return true;
+    return (
+      p.fullName.toLowerCase().includes(search) ||
+      p.email.toLowerCase().includes(search) ||
+      (p.phone ?? '').toLowerCase().includes(search)
+    );
+  });
+  return paginateItems(filtered, params?.page, params?.limit);
+}
+
+export function getMockQueue(
+  params?: QueueQueryParams,
+  clinicianIdScope?: string
+): { data: QueueEntry[]; meta: ApiMeta } {
+  const effectiveClinicianId = clinicianIdScope ?? params?.clinicianId;
+  const filtered = mockQueue
+    .filter((entry) => {
+      if (params?.date && entry.queueDate !== params.date) return false;
+      if (effectiveClinicianId && entry.clinicianId !== effectiveClinicianId) {
+        return false;
+      }
+      if (params?.status && entry.status !== params.status) return false;
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        new Date(a.checkedInAt).getTime() - new Date(b.checkedInAt).getTime()
+    );
+  return paginateItems(filtered, params?.page, params?.limit);
+}
+
+export function mockCheckInAppointment(
+  appointmentId: string,
+  staffUserId = '678791a2c4b8e10012ab0050'
+): QueueEntry {
+  const appointment = mockAppointments.find((a) => a.id === appointmentId);
+  if (!appointment) {
+    throw new ApiClientError(404, 'NOT_FOUND', 'Appointment not found.');
+  }
+
+  if (mockQueue.some((q) => q.appointmentId === appointmentId)) {
+    throw new ApiClientError(
+      409,
+      'DUPLICATE_ENTRY',
+      'This appointment has already been checked into the queue.'
+    );
+  }
+
+  if (appointment.status !== 'booked') {
+    throw new ApiClientError(
+      409,
+      'INVALID_STATE_TRANSITION',
+      'Only booked appointments can be checked in.'
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const ticketNum = `A-${String(mockQueue.length + 1).padStart(3, '0')}`;
+  const patient = MOCK_PATIENTS.find((p) => p.id === appointment.patientId);
+  const clinician = MOCK_CLINICIANS.find((c) => c.id === appointment.clinicianId);
+
+  const entry: QueueEntry = {
+    id: `678791a2c4b8e10012ae${String(mockQueue.length + 1).padStart(4, '0')}`,
+    appointmentId,
+    clinicianId: appointment.clinicianId,
+    queueDate: todayDateKey(),
+    ticketNumber: ticketNum,
+    status: 'waiting',
+    checkedInAt: nowIso,
+    calledAt: null,
+    completedAt: null,
+    handledBy: staffUserId,
+    patient: patient
+      ? { id: patient.id, fullName: patient.fullName }
+      : { id: appointment.patientId, fullName: 'Fictional Patient' },
+    clinician: clinician
+      ? {
+          id: clinician.id,
+          fullName: clinician.fullName,
+          specialty: clinician.specialty,
+          department: clinician.department,
+        }
+      : appointment.clinician ?? null,
+  };
+
+  mockQueue = [...mockQueue, entry];
+  mockAppointments = mockAppointments.map((a) =>
+    a.id === appointmentId
+      ? {
+          ...a,
+          status: 'checked_in',
+          statusHistory: [
+            ...a.statusHistory,
+            { status: 'checked_in', changedBy: staffUserId, changedAt: nowIso },
+          ],
+          updatedAt: nowIso,
+        }
+      : a
+  );
+  return entry;
+}
+
+const VALID_QUEUE_TRANSITIONS: Record<QueueStatus, QueueStatus[]> = {
+  waiting: ['called', 'skipped'],
+  called: ['in_consultation', 'skipped'],
+  in_consultation: ['completed', 'skipped'],
+  completed: [],
+  skipped: [],
+};
+
+export function mockUpdateQueueStatus(
+  queueId: string,
+  nextStatus: QueueStatus,
+  staffUserId = '678791a2c4b8e10012ab0050'
+): QueueEntry {
+  const entry = mockQueue.find((q) => q.id === queueId);
+  if (!entry) {
+    throw new ApiClientError(404, 'NOT_FOUND', 'Queue entry not found.');
+  }
+
+  const allowed = VALID_QUEUE_TRANSITIONS[entry.status] ?? [];
+  if (!allowed.includes(nextStatus)) {
+    throw new ApiClientError(
+      409,
+      'INVALID_STATE_TRANSITION',
+      `Cannot transition queue status from "${entry.status}" to "${nextStatus}".`
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const updated: QueueEntry = {
+    ...entry,
+    status: nextStatus,
+    calledAt: nextStatus === 'called' ? nowIso : entry.calledAt ?? null,
+    completedAt: nextStatus === 'completed' ? nowIso : entry.completedAt ?? null,
+    handledBy: staffUserId,
+  };
+
+  mockQueue = mockQueue.map((q) => (q.id === queueId ? updated : q));
+
+  if (nextStatus === 'completed') {
+    mockAppointments = mockAppointments.map((a) =>
+      a.id === entry.appointmentId
+        ? {
+            ...a,
+            status: 'completed',
+            statusHistory: [
+              ...a.statusHistory,
+              { status: 'completed', changedBy: staffUserId, changedAt: nowIso },
+            ],
+            updatedAt: nowIso,
+          }
+        : a
+    );
+  }
+
+  return updated;
+}
+
+export function getMockReminders(appointmentId: string): ReminderRecord[] {
+  return mockReminders
+    .filter((r) => r.appointmentId === appointmentId)
+    .sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+}
+
+export function mockCreateReminder(
+  appointmentId: string,
+  payload: CreateReminderRequest,
+  userId = '678791a2c4b8e10012ab0050'
+): ReminderRecord {
+  const nowIso = new Date().toISOString();
+  const sentNow = Boolean(payload.sendNow);
+  const record: ReminderRecord = {
+    id: `678791a2c4b8e10012af${Math.floor(1000 + Math.random() * 8999)}`,
+    appointmentId,
+    channel: payload.channel,
+    scheduledFor: payload.scheduledFor,
+    status: sentNow ? 'sent' : 'pending',
+    sentAt: sentNow ? nowIso : null,
+    attemptCount: sentNow ? 1 : 0,
+    mode: 'sandbox',
+    note: payload.note?.trim() || undefined,
+    createdBy: userId,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  mockReminders = [record, ...mockReminders];
+  return record;
+}
+
+export function mockUpdateReminder(
+  reminderId: string,
+  payload: UpdateReminderRequest
+): ReminderRecord {
+  const existing = mockReminders.find((r) => r.id === reminderId);
+  if (!existing) {
+    throw new ApiClientError(404, 'NOT_FOUND', 'Reminder not found.');
+  }
+
+  const nowIso = new Date().toISOString();
+  let nextStatus = existing.status;
+  let nextSentAt = existing.sentAt;
+  let nextAttempts = existing.attemptCount;
+
+  if (payload.action === 'send' || payload.action === 'retry') {
+    nextStatus = 'sent';
+    nextSentAt = nowIso;
+    nextAttempts += 1;
+  } else if (payload.action === 'cancel') {
+    if (existing.status === 'sent') {
+      throw new ApiClientError(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'A reminder that has already been sent cannot be cancelled.'
+      );
+    }
+    nextStatus = 'cancelled';
+  }
+
+  const updated: ReminderRecord = {
+    ...existing,
+    channel: payload.channel ?? existing.channel,
+    scheduledFor: payload.scheduledFor ?? existing.scheduledFor,
+    note: payload.note !== undefined ? payload.note.trim() || undefined : existing.note,
+    status: nextStatus,
+    sentAt: nextSentAt,
+    attemptCount: nextAttempts,
+    updatedAt: nowIso,
+  };
+
+  mockReminders = mockReminders.map((r) => (r.id === reminderId ? updated : r));
+  return updated;
+}
+
+export function getMockNotes(
+  appointmentId: string,
+  role: UserRole
+): AppointmentNote[] {
+  if (role === 'patient') {
+    throw new ApiClientError(
+      403,
+      'FORBIDDEN',
+      'Patients cannot access internal appointment notes.'
+    );
+  }
+  const notes = mockNotesByAppointment[appointmentId] ?? [];
+  if (role === 'receptionist') {
+    return notes.filter((n) => n.visibility === 'staff_internal');
+  }
+  return [...notes].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+}
+
+export function mockCreateNote(
+  appointmentId: string,
+  payload: CreateNoteRequest,
+  role: UserRole,
+  userId = '678791a2c4b8e10012ab0050'
+): AppointmentNote {
+  if (role === 'patient') {
+    throw new ApiClientError(
+      403,
+      'FORBIDDEN',
+      'Patients cannot create appointment notes.'
+    );
+  }
+  if (role === 'receptionist' && payload.visibility === 'clinician_only') {
+    throw new ApiClientError(
+      403,
+      'FORBIDDEN',
+      'Receptionists can only create staff_internal notes.'
+    );
+  }
+
+  const created: AppointmentNote = {
+    id: `678791a2c4b8e10012ab${Math.floor(5000 + Math.random() * 4999)}`,
+    authorId: userId,
+    authorRole: role,
+    visibility: payload.visibility,
+    content: payload.content.trim(),
+    createdAt: new Date().toISOString(),
+  };
+
+  const existing = mockNotesByAppointment[appointmentId] ?? [];
+  mockNotesByAppointment[appointmentId] = [...existing, created];
+  return created;
 }

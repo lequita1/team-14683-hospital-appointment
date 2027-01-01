@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DoctorCard } from '@/components/patient/DoctorCard';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -13,12 +14,15 @@ import { ApiClientError } from '@/lib/api';
 import { listClinicians, listSpecialties } from '@/services/clinician.service';
 import type { ApiMeta, Clinician } from '@/types/api';
 
-export default function DoctorsPage() {
+function DoctorsPageContent() {
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get('search') ?? '';
+  const initialSpecialty = searchParams.get('specialty') ?? '';
   const { isDemoSession } = useAuth();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [appliedSearch, setAppliedSearch] = useState('');
-  const [selectedSpecialty, setSelectedSpecialty] = useState('');
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [appliedSearch, setAppliedSearch] = useState(initialSearch);
+  const [selectedSpecialty, setSelectedSpecialty] = useState(initialSpecialty);
   const [page, setPage] = useState(1);
 
   const [clinicians, setClinicians] = useState<Clinician[]>([]);
@@ -258,5 +262,13 @@ export default function DoctorsPage() {
         </nav>
       )}
     </div>
+  );
+}
+
+export default function DoctorsPage() {
+  return (
+    <Suspense fallback={<LoadingState label="Loading clinician directory..." />}>
+      <DoctorsPageContent />
+    </Suspense>
   );
 }

@@ -95,6 +95,7 @@ export async function bookAppointment(
       body: {
         clinicianId: payload.clinicianId,
         slotId: payload.slotId,
+        ...(payload.patientId ? { patientId: payload.patientId } : {}),
         ...(payload.reasonForVisit?.trim()
           ? { reasonForVisit: payload.reasonForVisit.trim() }
           : {}),

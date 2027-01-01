@@ -1,6 +1,19 @@
+import type { UserRole } from '@/types/api';
+
 /**
  * Client-side form validation aligned with backend Zod schemas and docs/api-contract.md.
  */
+
+export function getRoleHomePath(role?: UserRole | null): string {
+  switch (role) {
+    case 'receptionist':
+      return '/receptionist';
+    case 'clinician':
+      return '/clinician';
+    default:
+      return '/dashboard';
+  }
+}
 
 export type FieldErrors<T extends string> = Partial<Record<T, string>>;
 

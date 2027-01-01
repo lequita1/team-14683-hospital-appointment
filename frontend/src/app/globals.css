@@ -1,25 +1,27 @@
 @import "tailwindcss";
 
 :root {
-  --surface-page: #f8fafc;
+  --surface-page: #f8fcfd;
   --surface-card: #ffffff;
-  --surface-subtle: #eff6ff;
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #475569;
-  --border-default: #cbd5e1;
-  --brand-primary: #0f4c81;
-  --brand-primary-hover: #0b3a63;
-  --focus-ring: #1d4ed8;
+  --surface-subtle: #ddf6fc;
+  --text-primary: #17324d;
+  --text-secondary: #526476;
+  --text-muted: #718497;
+  --border-default: #dce8f0;
+  --brand-primary: #18a8d2;
+  --brand-primary-strong: #0e7fa3;
+  --brand-primary-hover: #0b6480;
+  --brand-accent: #35b9a5;
+  --focus-ring: #0e7fa3;
   --status-ok-bg: #ecfdf5;
   --status-ok-text: #065f46;
-  --status-ok-border: #6ee7b7;
+  --status-ok-border: #a7f3d0;
   --status-warn-bg: #fffbeb;
   --status-warn-text: #92400e;
-  --status-warn-border: #fcd34d;
+  --status-warn-border: #fde68a;
   --status-err-bg: #fef2f2;
   --status-err-text: #991b1b;
-  --status-err-border: #fca5a5;
+  --status-err-border: #fecaca;
 }
 
 @layer base {
@@ -27,9 +29,9 @@
   body {
     background-color: var(--surface-page);
     color: var(--text-primary);
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-      "Helvetica Neue", Arial, sans-serif;
-    line-height: 1.5;
+    font-family: "Plus Jakarta Sans", "Inter", "Manrope", system-ui, -apple-system,
+      BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.55;
   }
 
   /* WCAG 2.2 AA visible keyboard focus indicator */
@@ -43,15 +45,104 @@
   position: absolute;
   left: -9999px;
   top: 0;
-  z-index: 50;
+  z-index: 60;
   padding: 0.75rem 1rem;
-  background-color: var(--brand-primary);
+  background-color: var(--brand-primary-strong);
   color: #ffffff;
   font-weight: 600;
   text-decoration: none;
-  border-radius: 0 0 0.5rem 0;
+  border-radius: 0 0 0.75rem 0;
 }
 
 .skip-link:focus {
   left: 0;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.animate-fade-slide-up {
+  animation: fadeSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-in {
+  animation: modalPopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-toast-in {
+  animation: toastSlideIn 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #eaf4f8 25%, #f5fbfd 50%, #eaf4f8 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+.card-interactive {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px -12px rgba(23, 50, 77, 0.14);
+  border-color: #b7e6f5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-slide-up,
+  .animate-modal-in,
+  .animate-toast-in,
+  .skeleton-shimmer {
+    animation: none !important;
+  }
+
+  .card-interactive,
+  .card-interactive:hover {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+  }
 }

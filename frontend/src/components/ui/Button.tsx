@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost' | 'teal';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -13,21 +13,23 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#0f4c81] text-white hover:bg-[#0b3a63] border border-transparent shadow-xs',
+    'bg-[#0e7fa3] text-white hover:bg-[#0b6480] border border-transparent shadow-xs',
   secondary:
-    'bg-blue-50 text-[#0f4c81] hover:bg-blue-100 border border-blue-200',
+    'bg-[#ddf6fc] text-[#17324d] hover:bg-[#c5eef9] border border-[#aee6f6]',
+  teal:
+    'bg-[#238e7e] text-white hover:bg-[#1c7568] border border-transparent shadow-xs',
   outline:
-    'bg-white text-slate-800 hover:bg-slate-50 border border-slate-300 shadow-xs',
+    'bg-white text-[#17324d] hover:bg-[#f2fafd] border border-[#d0e2ec] shadow-xs',
   danger:
     'bg-red-700 text-white hover:bg-red-800 border border-transparent shadow-xs',
   ghost:
-    'bg-transparent text-slate-700 hover:bg-slate-100 border border-transparent',
+    'bg-transparent text-[#526476] hover:bg-[#ddf6fc]/60 hover:text-[#17324d] border border-transparent',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'px-3 py-1.5 text-xs rounded-lg',
-  md: 'px-4 py-2 text-sm rounded-lg',
-  lg: 'px-5 py-2.5 text-base rounded-xl',
+  sm: 'px-3 py-1.5 text-xs rounded-xl',
+  md: 'px-4 py-2 text-sm rounded-xl',
+  lg: 'px-5 py-2.5 text-base rounded-2xl',
 };
 
 export function Button({
@@ -48,7 +50,7 @@ export function Button({
       type={type}
       disabled={isDisabled}
       aria-busy={isLoading || undefined}
-      className={`inline-flex items-center justify-center gap-2 font-semibold transition-colors duration-150 focus-visible:outline-3 focus-visible:outline-blue-700 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+      className={`inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 active:scale-[0.99] focus-visible:outline-3 focus-visible:outline-[#0e7fa3] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
       {...rest}
     >
       {isLoading && (
