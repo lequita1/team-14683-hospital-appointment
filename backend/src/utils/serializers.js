@@ -1,3 +1,20 @@
+export function serializeQueueEntry(entry) {
+  return {
+    id: entry._id.toString(),
+    appointmentId: entry.appointmentId.toString(),
+    clinicianId: entry.clinicianId.toString(),
+    queueDate: entry.queueDate,
+    ticketNumber: entry.ticketNumber,
+    status: entry.status,
+    checkedInAt: entry.checkedInAt.toISOString(),
+    calledAt: entry.calledAt ? entry.calledAt.toISOString() : null,
+    completedAt: entry.completedAt ? entry.completedAt.toISOString() : null,
+    handledBy: entry.handledBy.toString(),
+    createdAt: entry.createdAt.toISOString(),
+    updatedAt: entry.updatedAt.toISOString(),
+  };
+}
+
 export function serializeClinician(clinician) {
   const serialized = {
     id: clinician._id.toString(),

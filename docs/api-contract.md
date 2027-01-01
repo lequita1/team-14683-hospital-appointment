@@ -218,6 +218,13 @@ for each clinic-local date. The date key is unique via MongoDB's `_id` index;
 transactionally to allocate one clinic-wide `A-` ticket series per day.
 Clinic-local dates use the fixed `CLINIC_UTC_OFFSET_MINUTES` offset.
 
+Check-in is receptionist-only and accepts the strict body `{ "appointmentId": "..." }`.
+Only `booked` appointments on today's clinic-local date can be checked in.
+An existing ticket returns `409 DUPLICATE_ENTRY`; invalid state or another
+appointment date returns `409 INVALID_STATE_TRANSITION`. The appointment update,
+daily counter increment, and ticket insert run in one transaction, returning
+`201` with message `Patient checked in and added to queue.` on success.
+
 #### 3.6.1 `Reminder` (Core 05 Delivery Log Collection)
 
 | Field | Type | Constraints / Notes |
