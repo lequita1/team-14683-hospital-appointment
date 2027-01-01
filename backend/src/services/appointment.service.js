@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { Appointment } from '../models/Appointment.js';
 import { Clinician } from '../models/Clinician.js';
 import { Slot } from '../models/Slot.js';
+import { Queue } from '../models/Queue.js';
+import { Reminder } from '../models/Reminder.js';
 import { AppError } from '../utils/apiResponse.js';
 import {
   assertAppointmentAccess,
@@ -340,6 +342,24 @@ export async function cancelAppointment({
         'The appointment slot could not be released.'
       );
     }
+
+    await Queue.updateOne(
+      {
+        appointmentId: appointment._id,
+        status: { $in: ['waiting', 'called', 'in_consultation'] },
+      },
+      { $set: { status: 'skipped', handledBy: user.id } },
+      { session }
+    );
+
+    await Reminder.updateMany(
+      {
+        appointmentId: appointment._id,
+        status: { $in: ['pending', 'failed'] },
+      },
+      { $set: { status: 'cancelled' } },
+      { session }
+    );
 
     return cancelled;
   });

@@ -398,6 +398,8 @@ the related profile no longer exists. Emails and appointment notes are excluded.
 - Completing a ticket atomically completes its `checked_in` appointment and appends appointment history. If that appointment is no longer `checked_in`, the ticket update rolls back. The used slot remains `booked`.
 - `completed` and `skipped` tickets are final. Skipping a ticket leaves its appointment `checked_in`; it cannot be checked in again and staff may cancel it separately.
 - Cancelling a `checked_in` appointment transitions its linked `Queue` ticket to `skipped` in the same transaction.
+- Every appointment cancellation also changes its `pending` and `failed` `Reminder` records to `cancelled` in that transaction. `sent` records remain unchanged. Missing or already-skipped tickets and absent reminders do not prevent cancellation.
+- For compatibility, cancellation always sets the appointment's embedded `reminder.status` to `cancelled`, even when a corresponding delivery record remains `sent`.
 
 #### Sample Request — `POST /api/v1/queue/check-in`
 
