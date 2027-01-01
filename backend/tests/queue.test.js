@@ -6,6 +6,7 @@ import { Appointment } from '../src/models/Appointment.js';
 import { Queue } from '../src/models/Queue.js';
 import { QueueCounter } from '../src/models/QueueCounter.js';
 import { Slot } from '../src/models/Slot.js';
+import { Reminder } from '../src/models/Reminder.js';
 import {
   createBookingFixture,
   createUser,
@@ -330,6 +331,9 @@ test('skipping active tickets preserves checked-in appointments and is final', a
     assert.equal(response.status, 200);
     assert.equal((await Appointment.findById(appointment._id)).status, 'checked_in');
     assert.equal((await changeStatus(checkedIn.body.data.id, 'called', fixture.receptionistToken)).status, 409);
+    const repeated = await checkIn(appointment._id, fixture.receptionistToken);
+    assert.equal(repeated.status, 409);
+    assert.equal(repeated.body.error.code, 'DUPLICATE_ENTRY');
   }
 });
 
@@ -376,4 +380,92 @@ test('status updates enforce assignment, authentication, and request validation'
     assert.equal(response.status, 422);
   }
   assert.equal((await Queue.findById(id)).status, 'waiting');
+});
+
+test('patients cannot cancel checked-in visits or modify their ticket and reminders', async () => {
+  const fixture = await createBookingFixture('queue-patient-cancel');
+  const appointment = await createAppointment(fixture);
+  const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+  const reminder = await Reminder.create({
+    appointmentId: appointment._id,
+    channel: 'in_app',
+    scheduledFor: new Date(),
+    createdBy: fixture.receptionistUser._id,
+  });
+  const response = await request(app)
+    .patch(`/api/v1/appointments/${appointment._id}/cancel`)
+    .set('Authorization', `Bearer ${fixture.patientToken}`)
+    .send({});
+  assert.equal(response.status, 409);
+  assert.equal(response.body.error.code, 'INVALID_STATE_TRANSITION');
+  assert.equal((await Appointment.findById(appointment._id)).status, 'checked_in');
+  assert.equal((await Queue.findById(checkedIn.body.data.id)).status, 'waiting');
+  assert.equal((await Reminder.findById(reminder._id)).status, 'pending');
+});
+
+test('parallel cancellation and completion have one winner and consistent records', async () => {
+  const fixture = await createBookingFixture('queue-cancel-complete-race');
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const slot = await createSlot({
+      clinician: fixture.clinician,
+      startAt: new Date(Date.now() + attempt * 60_000),
+      status: 'booked',
+    });
+    const appointment = await createAppointment(fixture, { slotId: slot._id });
+    await Slot.updateOne(
+      { _id: slot._id },
+      { $set: { activeAppointmentId: appointment._id } }
+    );
+    const checkedIn = await checkIn(appointment._id, fixture.receptionistToken);
+    assert.equal(checkedIn.status, 201);
+    const queueId = checkedIn.body.data.id;
+    for (const status of ['called', 'in_consultation']) {
+      assert.equal(
+        (await changeStatus(queueId, status, fixture.clinicianToken)).status,
+        200
+      );
+    }
+    const reminders = await Reminder.create(
+      ['pending', 'failed', 'sent'].map((status) => ({
+        appointmentId: appointment._id,
+        channel: 'in_app',
+        scheduledFor: new Date(),
+        status,
+        createdBy: fixture.receptionistUser._id,
+      }))
+    );
+
+    const [cancel, complete] = await Promise.all([
+      request(app)
+        .patch(`/api/v1/appointments/${appointment._id}/cancel`)
+        .set('Authorization', `Bearer ${fixture.receptionistToken}`)
+        .send({}),
+      changeStatus(queueId, 'completed', fixture.clinicianToken),
+    ]);
+    assert.deepEqual([cancel.status, complete.status].sort(), [200, 409]);
+    const [stored, ticket, storedSlot] = await Promise.all([
+      Appointment.findById(appointment._id),
+      Queue.findById(queueId),
+      Slot.findById(slot._id),
+    ]);
+    const cancelled = cancel.status === 200;
+    assert.equal(stored.status, cancelled ? 'cancelled' : 'completed');
+    assert.equal(ticket.status, cancelled ? 'skipped' : 'completed');
+    assert.equal(storedSlot.status, cancelled ? 'available' : 'booked');
+    assert.equal(
+      storedSlot.activeAppointmentId?.toString() || null,
+      cancelled ? null : appointment._id.toString()
+    );
+    assert.equal(ticket.completedAt !== null, !cancelled);
+    assert.equal(stored.statusHistory.filter(
+      (entry) => ['cancelled', 'completed'].includes(entry.status)
+    ).length, 1);
+    for (const reminder of reminders) {
+      const expectedStatus = cancelled && reminder.status !== 'sent'
+        ? 'cancelled'
+        : reminder.status;
+      assert.equal((await Reminder.findById(reminder._id)).status, expectedStatus);
+    }
+  }
 });

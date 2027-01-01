@@ -307,7 +307,7 @@ export async function cancelAppointment({
       {
         $set: {
           status: 'cancelled',
-          'reminder.status': 'cancelled',
+          ...(appointment.reminder ? { 'reminder.status': 'cancelled' } : {}),
         },
         $push: {
           statusHistory: {

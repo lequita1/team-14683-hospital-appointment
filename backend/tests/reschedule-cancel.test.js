@@ -99,6 +99,26 @@ test('cancel releases a slot, permits rebooking, and rejects a second cancel', a
   assert.equal(secondCancel.status, 409);
 });
 
+test('cancellation leaves an absent embedded reminder absent', async () => {
+  const fixture = await createBookingFixture('cancel-no-reminder');
+  const slot = await createSlot({ clinician: fixture.clinician });
+  const appointment = await book(fixture, slot);
+  await Appointment.updateOne(
+    { _id: appointment.id },
+    { $unset: { reminder: 1 } }
+  );
+
+  const response = await request(app)
+    .patch(`/api/v1/appointments/${appointment.id}/cancel`)
+    .set('Authorization', `Bearer ${fixture.patientToken}`)
+    .send({});
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data.status, 'cancelled');
+  assert.equal(Object.hasOwn(response.body.data, 'reminder'), false);
+  assert.equal((await Appointment.findById(appointment.id)).reminder, undefined);
+  assert.equal((await Slot.findById(slot._id)).status, 'available');
+});
+
 test('reschedule updates in place and leaves the original state on target conflict', async () => {
   const fixture = await createBookingFixture('reschedule');
   const oldSlot = await createSlot({ clinician: fixture.clinician });
