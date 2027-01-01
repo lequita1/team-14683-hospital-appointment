@@ -1,3 +1,19 @@
+export function serializeClinician(clinician) {
+  const serialized = {
+    id: clinician._id.toString(),
+    fullName: clinician.fullName,
+    specialty: clinician.specialty,
+    department: clinician.department,
+    isActive: Boolean(clinician.isActive),
+  };
+
+  if (clinician.bio !== undefined) {
+    serialized.bio = clinician.bio;
+  }
+
+  return serialized;
+}
+
 export function serializeSlot(slot, { includeActiveAppointmentId = false } = {}) {
   const serialized = {
     id: slot._id.toString(),
