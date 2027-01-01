@@ -6,6 +6,10 @@ import {
   listMyAppointments,
   rescheduleAppointmentById,
 } from '../controllers/appointment.controller.js';
+import {
+  getAppointmentNotes,
+  postAppointmentNote,
+} from '../controllers/note.controller.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { objectIdParam } from '../middleware/objectId.js';
 import { validate } from '../middleware/validate.js';
@@ -15,6 +19,7 @@ import {
   createAppointmentSchema,
   rescheduleAppointmentSchema,
 } from '../validators/appointment.validator.js';
+import { createNoteSchema } from '../validators/note.validator.js';
 
 const router = Router();
 
@@ -25,6 +30,21 @@ router.get(
   listMyAppointments
 );
 router.get('/:id', requireAuth, objectIdParam('id'), getAppointmentById);
+router.get(
+  '/:id/notes',
+  requireAuth,
+  requireRole('clinician', 'receptionist'),
+  objectIdParam('id'),
+  getAppointmentNotes
+);
+router.post(
+  '/:id/notes',
+  requireAuth,
+  requireRole('clinician', 'receptionist'),
+  objectIdParam('id'),
+  validate(createNoteSchema),
+  postAppointmentNote
+);
 router.patch(
   '/:id/cancel',
   requireAuth,

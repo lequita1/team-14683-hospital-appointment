@@ -88,3 +88,17 @@ export function serializeAppointment(appointment) {
 
   return serialized;
 }
+
+export function serializeAppointmentNote(note) {
+  return {
+    id: note._id.toString(),
+    authorId: note.authorId.toString(),
+    authorRole: note.authorRole,
+    visibility: note.visibility,
+    content: note.content,
+    createdAt:
+      note.createdAt instanceof Date
+        ? note.createdAt.toISOString()
+        : new Date(note.createdAt).toISOString(),
+  };
+}
